@@ -193,30 +193,17 @@ class Spiral_Forms_Submission {
 		$total    = Spiral_Forms_Payments::total( $form, $values, $visible );
 		$pay_due  = $card && in_array( $card['id'], $visible, true ) && $total > 0;
 
-		$spam = Spiral_Forms_Spam::check( $post );
+		$spam = Spiral_Forms_Spam::check( $post, $form );
 		if ( 'spam' === $spam ) {
-			// Keep it for review (Entries → Spam) and send nothing.
-			if ( ! empty( $form['settings']['store_entries'] ) && ! empty( $form['settings']['store_spam'] ) && $data ) {
-				Spiral_Forms_Entries::insert( $form['id'], $data, $meta + array( 'status' => 'spam' ) );
+			// A bot (honeypot, time trap, low reCAPTCHA v3 score): keep it for review unless the
+			// site chose to drop these, and send nothing.
+			if ( Spiral_Forms_Spam::keep_bot_spam() ) {
+				self::store_spam( $form, $data, $meta, Spiral_Forms_Spam::$reason );
 			}
-			if ( $pay_due ) {
-				// Never tell someone a payment went through when it didn't: no charge, and say so.
-				return array(
-					'success' => false,
-					'errors'  => array( '_form' => __( 'We could not verify your submission, so your card was not charged. Please try again.', 'spiral-forms' ) ),
-					'values'  => $values,
-				);
-			}
-			// Look successful to the bot.
-			return array(
-				'success' => true,
-				'errors'  => array(),
-				'values'  => array(),
-				'message' => $form['settings']['confirmation_message'],
-			);
+			return self::spam_response( $form, $values, $pay_due );
 		}
 		if ( true !== $spam ) {
-			$errors['_form'] = $spam;
+			$errors['_form'] = $spam; // CAPTCHA failed: a real person can retry.
 		}
 
 		$errors = apply_filters( 'spiral_forms_validation_errors', $errors, $form, $data );
@@ -226,6 +213,16 @@ class Spiral_Forms_Submission {
 				'errors'  => $errors,
 				'values'  => $values,
 			);
+		}
+
+		// Content filter (SEO / web-design pitches, too many links, throwaway email, country).
+		// Always kept in the Spam folder, since a person may have written it, and the sender
+		// sees the normal success message so spammers aren't tipped off.
+		$content_reason = Spiral_Forms_Spam::content_check( $form, $data );
+		$content_reason = (string) apply_filters( 'spiral_forms_spam_reason', $content_reason, $form, $data );
+		if ( '' !== $content_reason ) {
+			self::store_spam( $form, $data, $meta, $content_reason );
+			return self::spam_response( $form, $values, $pay_due );
 		}
 
 		// Everything checks out: move uploads into private storage (before any payment step,
@@ -339,6 +336,32 @@ class Spiral_Forms_Submission {
 		do_action( 'spiral_forms_submission_complete', $form, $data, $context['entry_id'], $context );
 
 		return Spiral_Forms_Smart_Tags::replace( $form['settings']['confirmation_message'], $context, 'html' );
+	}
+
+	/** Save a spam entry (no uploads kept, nothing emailed). */
+	private static function store_spam( array $form, array $data, array $meta, $reason ) {
+		if ( empty( $form['settings']['store_entries'] ) || empty( $form['settings']['store_spam'] ) || ! $data ) {
+			return;
+		}
+		Spiral_Forms_Entries::insert( $form['id'], $data, $meta + array( 'status' => 'spam', 'spam_reason' => $reason ) );
+	}
+
+	/** What a flagged sender sees. */
+	private static function spam_response( array $form, array $values, $pay_due ) {
+		if ( $pay_due ) {
+			// Never tell someone a payment went through when it didn't: no charge, and say so.
+			return array(
+				'success' => false,
+				'errors'  => array( '_form' => __( 'We could not verify your submission, so your card was not charged. Please try again.', 'spiral-forms' ) ),
+				'values'  => $values,
+			);
+		}
+		return array(
+			'success' => true,
+			'errors'  => array(),
+			'values'  => array(),
+			'message' => $form['settings']['confirmation_message'],
+		);
 	}
 
 	/** Sub-inputs of composite fields. */
@@ -505,7 +528,7 @@ class Spiral_Forms_Submission {
 		return '';
 	}
 
-	private static function send_notifications( array $form, array $context ) {
+	public static function send_notifications( array $form, array $context ) {
 		foreach ( $form['settings']['notifications'] as $n ) {
 			if ( empty( $n['enabled'] ) ) {
 				continue;

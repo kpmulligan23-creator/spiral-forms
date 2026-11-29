@@ -18,13 +18,14 @@ class Spiral_Forms_Entries {
 				'fields'     => wp_json_encode( array_values( $fields ) ),
 				'is_read'    => 0,
 				'status'     => (string) ( $meta['status'] ?? '' ),
+				'spam_reason' => substr( (string) ( $meta['spam_reason'] ?? '' ), 0, 191 ),
 				'ip'         => substr( (string) ( $meta['ip'] ?? '' ), 0, 100 ),
 				'user_agent' => substr( (string) ( $meta['user_agent'] ?? '' ), 0, 255 ),
 				'page_url'   => substr( (string) ( $meta['page_url'] ?? '' ), 0, 2048 ),
 				'user_id'    => (int) ( $meta['user_id'] ?? 0 ),
 				'created_at' => empty( $meta['created_at'] ) ? current_time( 'mysql', true ) : $meta['created_at'],
 			),
-			array( '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%s' )
+			array( '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%d', '%s' )
 		);
 		return $ok ? (int) $wpdb->insert_id : 0;
 	}
@@ -119,9 +120,16 @@ class Spiral_Forms_Entries {
 		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE status = 'spam'" ); // phpcs:ignore
 	}
 
-	public static function set_status( $id, $status ) {
+	/**
+	 * @param string|null $reason Spam reason to record ('' clears it, null leaves it).
+	 */
+	public static function set_status( $id, $status, $reason = null ) {
 		global $wpdb;
-		return $wpdb->update( Spiral_Forms_Install::table(), array( 'status' => (string) $status ), array( 'id' => (int) $id ), array( '%s' ), array( '%d' ) );
+		$data = array( 'status' => (string) $status );
+		if ( null !== $reason ) {
+			$data['spam_reason'] = substr( (string) $reason, 0, 191 );
+		}
+		return $wpdb->update( Spiral_Forms_Install::table(), $data, array( 'id' => (int) $id ), array_fill( 0, count( $data ), '%s' ), array( '%d' ) );
 	}
 
 	/**
@@ -131,7 +139,8 @@ class Spiral_Forms_Entries {
 	public static function purge_expired() {
 		global $wpdb;
 		$table = Spiral_Forms_Install::table();
-		self::delete_where( "status = 'spam' AND created_at < %s", array( gmdate( 'Y-m-d H:i:s', time() - 30 * DAY_IN_SECONDS ) ) );
+		$spam_days = max( 1, (int) Spiral_Forms_Settings::get( 'spam_retention_days' ) );
+		self::delete_where( "status = 'spam' AND created_at < %s", array( gmdate( 'Y-m-d H:i:s', time() - $spam_days * DAY_IN_SECONDS ) ) );
 		foreach ( Spiral_Forms_Forms::all() as $p ) {
 			$form = Spiral_Forms_Forms::get( $p->ID );
 			$days = $form ? (int) $form['settings']['retention_days'] : 0;

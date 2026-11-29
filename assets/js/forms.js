@@ -193,6 +193,24 @@
 
 	/* ---------- Custom Captcha: fresh question on load (cached pages) and after a failed try ---------- */
 
+	// Time trap: cached pages carry an old timestamp, which would let bots through; get a fresh one.
+	function refreshTimestamp( form ) {
+		var ts = form.querySelector( 'input.sf-ts' );
+		if ( ! ts || ! window.fetch || ! cfg.ajaxUrl ) {
+			return;
+		}
+		fetch( cfg.ajaxUrl + ( cfg.ajaxUrl.indexOf( '?' ) === -1 ? '?' : '&' ) + 'action=spiral_forms_token&_=' + Date.now(), { credentials: 'same-origin' } )
+			.then( function ( r ) {
+				return r.json();
+			} )
+			.then( function ( res ) {
+				if ( res && res.success && res.data && res.data.ts ) {
+					ts.value = res.data.ts;
+				}
+			} )
+			.catch( function () {} );
+	}
+
 	function refreshQuestions( form ) {
 		var idInput = form.querySelector( 'input[name="spiral_form_id"]' );
 		if ( ! idInput || ! window.fetch || ! cfg.ajaxUrl ) {
@@ -345,6 +363,7 @@
 		document.querySelectorAll( '.sf-form' ).forEach( function ( form ) {
 			applyConditions( form );
 			refreshQuestions( form );
+			refreshTimestamp( form );
 		} );
 		var target = document.querySelector( '.sf-confirmation, .sf-error-summary' );
 		if ( ! target ) {

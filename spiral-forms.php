@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Spiral Forms
  * Description:       Lightweight forms builder: fields, validation, email notifications, entries, CSV export, spam protection, Stripe payments.
- * Version:           0.6.0
+ * Version:           0.7.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Spiral Media
@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SPIRAL_FORMS_VERSION', '0.6.0' );
+define( 'SPIRAL_FORMS_VERSION', '0.7.0' );
 define( 'SPIRAL_FORMS_FILE', __FILE__ );
 define( 'SPIRAL_FORMS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SPIRAL_FORMS_URL', plugin_dir_url( __FILE__ ) );
@@ -45,6 +45,7 @@ add_action(
 		Spiral_Forms_Submission::init();
 		Spiral_Forms_Uploads::init();
 		Spiral_Forms_Captcha::init();
+		Spiral_Forms_Spam::init();
 		Spiral_Forms_Payments::init();
 		Spiral_Forms_Block::init();
 		Spiral_Forms_Updater::init();

@@ -196,7 +196,15 @@ class Spiral_Forms_Builder {
 							<th><?php esc_html_e( 'Entries', 'spiral-forms' ); ?></th>
 							<td>
 								<label><input type="checkbox" data-setting="store_entries"> <?php esc_html_e( 'Save entries in the database', 'spiral-forms' ); ?></label><br>
-								<label><input type="checkbox" data-setting="store_spam"> <?php esc_html_e( 'Keep blocked spam in Entries → Spam for 30 days (so a real lead flagged by mistake isn\'t lost)', 'spiral-forms' ); ?></label>
+								<label><input type="checkbox" data-setting="store_spam"> <?php esc_html_e( 'Keep blocked spam in Entries → Spam (so a real lead flagged by mistake isn\'t lost)', 'spiral-forms' ); ?></label>
+							</td>
+						</tr>
+						<tr>
+							<th><?php esc_html_e( 'Spam protection', 'spiral-forms' ); ?></th>
+							<td>
+								<label><input type="checkbox" data-setting="use_captcha"> <?php esc_html_e( 'Use the site\'s CAPTCHA (Turnstile or reCAPTCHA, from Spiral Forms → Settings)', 'spiral-forms' ); ?></label><br>
+								<label><input type="checkbox" data-setting="spam_filter"> <?php esc_html_e( 'Use the content filter (blocked words, links, email domains, countries)', 'spiral-forms' ); ?></label>
+								<p class="description"><?php esc_html_e( 'The hidden honeypot and the too-fast check are always on. Add a Custom Captcha field for a math or question check.', 'spiral-forms' ); ?></p>
 							</td>
 						</tr>
 						<tr>

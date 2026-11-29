@@ -95,7 +95,7 @@ class Spiral_Forms_Renderer {
 					$visible = Spiral_Forms_Forms::is_visible( $field, $flat );
 					echo self::render_field( $form['id'], $field, $current[ $field['id'] ], $errors[ $field['id'] ] ?? '', $visible, $hide_labels ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 				}
-				echo Spiral_Forms_Spam::render_fields( $form['id'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				echo Spiral_Forms_Spam::render_fields( $form ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 				?>
 				<div class="sf-submit-row">
 					<button type="submit" class="sf-submit"><?php echo esc_html( $form['settings']['submit_text'] ); ?></button>

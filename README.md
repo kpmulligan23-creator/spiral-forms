@@ -2,7 +2,7 @@
 
 A lightweight WordPress forms plugin built to replace WPForms across Spiral Media's client sites.
 
-## Features (v0.6)
+## Features (v0.7)
 
 - **Form builder** (Spiral Forms → Add New): add, edit, reorder (drag or arrows), duplicate, and remove fields
 - **Fields:** Name (one box, or first + last), Email, Phone, Single-line text, Paragraph, Dropdown, Checkboxes, Multiple choice, Number (min/max), Date, US Address, File Upload
@@ -15,10 +15,11 @@ A lightweight WordPress forms plugin built to replace WPForms across Spiral Medi
 - **Smart tags:** `{field:ID}`, `{all_fields}`, `{form_name}`, `{site_name}`, `{site_url}`, `{admin_email}`, `{page_url}`, `{entry_id}`, `{date}`, `{user_ip}`, `{payment_total}`, `{payment_id}`
 - **Confirmation:** show a message (smart tags work) or redirect to a URL. Uses Post/Redirect/Get, so refreshing the page doesn't send the form twice
 - **Entries:** saved to the `wp_spiral_forms_entries` table. The admin list has filter, search, unread badges, bulk actions and a single-entry view. An optional per-form setting deletes entries after N days
-- **Spam folder:** blocked submissions (honeypot, too-fast, low reCAPTCHA v3 score) are kept for 30 days under Entries → Spam, so a real lead flagged by mistake can be recovered with "Not spam". Nothing is emailed for spam
+- **Spam folder:** flagged submissions go to Entries → Spam with the reason they were caught, and nothing is emailed. **Not spam** moves one back; **Not spam + send emails** also sends the notifications that were held back. Spam is deleted after 30 days (adjustable). Obvious bots can be kept or thrown away (setting)
+- **Content filter** (Settings → Content filter): catches SEO / web-design / marketing pitches that get past CAPTCHAs because a person or a captcha-solver filled them in. Blocked words & phrases (whole words, any capitals, pre-filled with common solicitation terms), too many links, throwaway email domains, and countries (via Cloudflare's `CF-IPCountry` header). Caught senders see the normal thank-you message, so spammers aren't tipped off
 - **CSV export** for each form (Excel-friendly UTF-8, protected against formula injection)
 - **Custom Captcha field:** a math question ("8 + 12 = ?", using +, − or ×) or your own Question & Answer pairs. The answer is never in the page: the form carries a signed, expiring, single-use token that the server checks. A fresh question loads on every page view, so cached pages are fine, and after a wrong answer. It's always required, can't be hidden by show/hide rules, and is never saved or emailed. The WPForms importer converts WPForms' Custom Captcha fields.
-- **Spam:** honeypot plus signed minimum-fill-time check (under 3 seconds = bot), always on. Optional **Cloudflare Turnstile**, **reCAPTCHA v2** (checkbox) or **reCAPTCHA v3** (invisible, with a score threshold), set in Settings
+- **Spam:** honeypot plus signed minimum-fill-time check (under 3 seconds = bot), always on. The time stamp is refreshed on page load, so cached pages are covered too. **Cloudflare Turnstile** keys can go in `wp-config.php` (`SPIRAL_FORMS_TURNSTILE_SITE_KEY`, `SPIRAL_FORMS_TURNSTILE_SECRET_KEY`) for copy-paste rollout across sites. A setting decides what happens if Cloudflare or Google is unreachable (ask to retry, or let the message through). Each form can switch the CAPTCHA and the content filter off. Optional **Cloudflare Turnstile**, **reCAPTCHA v2** (checkbox) or **reCAPTCHA v3** (invisible, with a score threshold), set in Settings
 - **Stripe payments** (one-time card payments), covered below
 - **WPForms importer** (Spiral Forms → Import), covered below
 - **Self-hosted updates** from this private repo's GitHub Releases
