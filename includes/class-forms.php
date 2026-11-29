@@ -65,6 +65,8 @@ class Spiral_Forms_Forms {
 			'redirect_url'         => '',
 			'store_entries'        => 1,
 			'store_spam'           => 1,
+			'use_captcha'          => 1, // Use the site's Turnstile/reCAPTCHA (if one is set up).
+			'spam_filter'          => 1, // Run the content filter (Settings → Content filter).
 			'retention_days'       => 0,
 			'css_class'            => '',
 			'payment_description'  => '',
@@ -371,6 +373,8 @@ class Spiral_Forms_Forms {
 			'redirect_url'         => esc_url_raw( $s['redirect_url'] ),
 			'store_entries'        => empty( $s['store_entries'] ) ? 0 : 1,
 			'store_spam'           => empty( $s['store_spam'] ) ? 0 : 1,
+			'use_captcha'          => empty( $s['use_captcha'] ) ? 0 : 1,
+			'spam_filter'          => empty( $s['spam_filter'] ) ? 0 : 1,
 			'retention_days'       => max( 0, (int) $s['retention_days'] ),
 			'label_display'        => 'hidden' === $s['label_display'] ? 'hidden' : 'above',
 			'label_color'          => (string) sanitize_hex_color( $s['label_color'] ),

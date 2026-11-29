@@ -37,6 +37,9 @@ class Spiral_Forms_Entries_Table extends WP_List_Table {
 			$cols['summary'] = __( 'Entry', 'spiral-forms' );
 			$cols['form']    = __( 'Form', 'spiral-forms' );
 		}
+		if ( 'spam' === $this->status ) {
+			$cols['spam_reason'] = __( 'Why it was flagged', 'spiral-forms' );
+		}
 		$cols['created_at'] = __( 'Date', 'spiral-forms' );
 		return $cols;
 	}
@@ -44,8 +47,9 @@ class Spiral_Forms_Entries_Table extends WP_List_Table {
 	protected function get_bulk_actions() {
 		if ( 'spam' === $this->status ) {
 			return array(
-				'not_spam' => __( 'Not spam', 'spiral-forms' ),
-				'delete'   => __( 'Delete permanently', 'spiral-forms' ),
+				'not_spam'        => __( 'Not spam', 'spiral-forms' ),
+				'not_spam_notify' => __( 'Not spam + send notification emails', 'spiral-forms' ),
+				'delete'          => __( 'Delete permanently', 'spiral-forms' ),
 			);
 		}
 		return array(
@@ -115,6 +119,8 @@ class Spiral_Forms_Entries_Table extends WP_List_Table {
 			case 'form':
 				$post = get_post( $item['form_id'] );
 				return $post ? '<a href="' . esc_url( admin_url( 'admin.php?page=spiral-forms-entries&form_id=' . $item['form_id'] ) ) . '">' . esc_html( $post->post_title ) . '</a>' : '—';
+			case 'spam_reason':
+				return '' !== (string) ( $item['spam_reason'] ?? '' ) ? esc_html( $item['spam_reason'] ) : '<span class="sf-muted">—</span>';
 			case 'created_at':
 				return esc_html( get_date_from_gmt( $item['created_at'], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ) );
 		}
@@ -129,7 +135,8 @@ class Spiral_Forms_Entries_Table extends WP_List_Table {
 		);
 		if ( 'spam' === $item['status'] ) {
 			$ns           = wp_nonce_url( admin_url( 'admin-post.php?action=spiral_forms_not_spam&entry_id=' . $item['id'] ), 'sf_not_spam_' . $item['id'] );
-			$base['spam'] = '<a href="' . esc_url( $ns ) . '">' . esc_html__( 'Not spam', 'spiral-forms' ) . '</a>';
+			$base['spam']   = '<a href="' . esc_url( $ns ) . '">' . esc_html__( 'Not spam', 'spiral-forms' ) . '</a>';
+			$base['notify'] = '<a href="' . esc_url( add_query_arg( 'notify', 1, $ns ) ) . '">' . esc_html__( 'Not spam + send emails', 'spiral-forms' ) . '</a>';
 		}
 		return $base;
 	}
@@ -264,7 +271,11 @@ class Spiral_Forms_Entries_Admin {
 						<?php endif; ?>
 						<?php if ( 'spam' === $entry['status'] ) : ?>
 							<p><span class="sf-badge"><?php esc_html_e( 'Spam', 'spiral-forms' ); ?></span>
-							<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=spiral_forms_not_spam&entry_id=' . $id ), 'sf_not_spam_' . $id ) ); ?>"><?php esc_html_e( 'Not spam', 'spiral-forms' ); ?></a></p>
+							<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=spiral_forms_not_spam&entry_id=' . $id ), 'sf_not_spam_' . $id ) ); ?>"><?php esc_html_e( 'Not spam', 'spiral-forms' ); ?></a>
+							· <a href="<?php echo esc_url( add_query_arg( 'notify', 1, wp_nonce_url( admin_url( 'admin-post.php?action=spiral_forms_not_spam&entry_id=' . $id ), 'sf_not_spam_' . $id ) ) ); ?>"><?php esc_html_e( 'Not spam + send emails', 'spiral-forms' ); ?></a></p>
+							<?php if ( ! empty( $entry['spam_reason'] ) ) : ?>
+								<p><strong><?php esc_html_e( 'Why it was flagged', 'spiral-forms' ); ?>:</strong> <?php echo esc_html( $entry['spam_reason'] ); ?></p>
+							<?php endif; ?>
 						<?php endif; ?>
 						<?php
 						foreach ( $entry['fields'] as $f ) :
@@ -308,9 +319,14 @@ class Spiral_Forms_Entries_Admin {
 				Spiral_Forms_Entries::delete( $ids );
 				break;
 			case 'mark_spam':
-			case 'not_spam':
 				foreach ( $ids as $id ) {
-					Spiral_Forms_Entries::set_status( $id, 'mark_spam' === $action ? 'spam' : '' );
+					Spiral_Forms_Entries::set_status( $id, 'spam', __( 'Marked as spam by an admin', 'spiral-forms' ) );
+				}
+				break;
+			case 'not_spam':
+			case 'not_spam_notify':
+				foreach ( $ids as $id ) {
+					self::rescue( $id, 'not_spam_notify' === $action );
 				}
 				break;
 			case 'mark_read':
@@ -332,9 +348,41 @@ class Spiral_Forms_Entries_Admin {
 		if ( ! current_user_can( Spiral_Forms_Admin::CAP ) ) {
 			wp_die( esc_html__( 'Not allowed.', 'spiral-forms' ) );
 		}
-		Spiral_Forms_Entries::set_status( $id, '' );
+		self::rescue( $id, ! empty( $_GET['notify'] ) );
 		wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url( 'admin.php?page=spiral-forms-entries' ) );
 		exit;
+	}
+
+	/**
+	 * Move an entry out of Spam, optionally sending the form's notification emails now
+	 * (they were held back when it was flagged).
+	 */
+	private static function rescue( $id, $notify ) {
+		$entry = Spiral_Forms_Entries::get( $id );
+		if ( ! $entry || 'spam' !== $entry['status'] ) {
+			return;
+		}
+		Spiral_Forms_Entries::set_status( $id, '', '' );
+		$form = $notify ? Spiral_Forms_Forms::get( $entry['form_id'] ) : null;
+		if ( ! $form ) {
+			return;
+		}
+		$values = array();
+		foreach ( $entry['fields'] as $f ) {
+			if ( isset( $f['id'] ) ) {
+				$values[ $f['id'] ] = $f;
+			}
+		}
+		Spiral_Forms_Submission::send_notifications(
+			$form,
+			array(
+				'form'     => $form,
+				'values'   => $values,
+				'entry_id' => (int) $entry['id'],
+				'page_url' => $entry['page_url'],
+				'ip'       => $entry['ip'],
+			)
+		);
 	}
 
 	public static function delete_entry() {
