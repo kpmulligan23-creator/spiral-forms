@@ -2,7 +2,7 @@
 
 A lightweight WordPress forms plugin built to replace WPForms on Kevin's sites.
 
-## Features (v0.4)
+## Features (v0.5)
 
 - **Form builder** (Spiral Forms → Add New): add, edit, reorder (drag or arrows), duplicate, and remove fields
 - **Fields:** Name (one box, or first + last), Email, Phone, Single-line text, Paragraph, Dropdown, Checkboxes, Multiple choice, Number (min/max), Date, US Address, File Upload
@@ -12,12 +12,13 @@ A lightweight WordPress forms plugin built to replace WPForms on Kevin's sites.
 - **Embed:** shortcode `[spiral_form id="123"]` or the **Spiral Form** block in the editor
 - **Validation:** required fields plus type checks (email, phone, number range, real dates, allowed choices), all checked on the server
 - **Email notifications:** as many as you want per form (admin and autoresponder are set up by default), HTML emails, smart tags
-- **Smart tags:** `{field:ID}`, `{all_fields}`, `{form_name}`, `{site_name}`, `{site_url}`, `{admin_email}`, `{page_url}`, `{entry_id}`, `{date}`, `{user_ip}`
+- **Smart tags:** `{field:ID}`, `{all_fields}`, `{form_name}`, `{site_name}`, `{site_url}`, `{admin_email}`, `{page_url}`, `{entry_id}`, `{date}`, `{user_ip}`, `{payment_total}`, `{payment_id}`
 - **Confirmation:** show a message (smart tags work) or redirect to a URL. Uses Post/Redirect/Get, so refreshing the page doesn't send the form twice
 - **Entries:** saved to the `wp_spiral_forms_entries` table. The admin list has filter, search, unread badges, bulk actions and a single-entry view. An optional per-form setting deletes entries after N days
 - **Spam folder:** blocked submissions (honeypot, too-fast, low reCAPTCHA v3 score) are kept for 30 days under Entries → Spam, so a real lead flagged by mistake can be recovered with "Not spam". Nothing is emailed for spam
 - **CSV export** for each form (Excel-friendly UTF-8, protected against formula injection)
 - **Spam:** honeypot plus signed minimum-fill-time check, always on. Optional **Cloudflare Turnstile**, **reCAPTCHA v2** (checkbox) or **reCAPTCHA v3** (invisible, with a score threshold), set in Settings
+- **Stripe payments** (one-time card payments), covered below
 - **WPForms importer** (Spiral Forms → Import), covered below
 - **Self-hosted updates** from this private repo's GitHub Releases
 
@@ -55,6 +56,29 @@ You can use one token on every site, or a separate token per site so you can rev
 3. The **Build release** GitHub Action checks that the versions match, lints the PHP, builds `spiral-forms.zip`, and publishes a Release.
 4. Sites show the update in Dashboard → Updates within about 6 hours. Spiral Forms → Settings → "Check now" checks right away.
 
+## Payments (Stripe)
+
+Two field types:
+
+- **Payment Item:** a fixed price shown on the form, a fixed price kept hidden (still charged), or an amount the customer types (with an optional minimum). Show/hide rules work, so an item only counts when it's visible.
+- **Credit Card (Stripe):** Stripe's card box (Payment Element, cards only). One per form. The charge is the total of the visible Payment Items; if that's $0 (or the card field is hidden), nothing is charged and the entry says "No payment due".
+
+Set up in **Spiral Forms → Settings → Payments**: the client's Stripe publishable + secret keys (test and/or live), the mode, and the currency (USD, CAD, AUD, EUR, GBP). In test mode the form shows a "Test mode" note and card 4242 4242 4242 4242 works. Per form (Settings tab): the payment description shown in Stripe, and which Email field gets Stripe's receipt.
+
+**Webhook (recommended):** in Stripe → Developers → Webhooks, add `https://SITE/wp-json/spiral-forms/v1/stripe` for `payment_intent.succeeded`, and paste the signing secret into Settings. It saves the entry if a customer closes the page during 3-D Secure.
+
+How it works and what it protects against:
+
+- Card details go from Stripe's iframe straight to Stripe; this site only sees a PaymentMethod id. The secret key never reaches the browser.
+- The **amount is worked out on the server** from the form definition, never taken from the browser.
+- All field validation and spam checks run **before** anything is charged. On a payment form, a submission flagged as spam gets an error ("your card was not charged") rather than the fake "thanks" bots normally get, so a real customer is never told they paid when they didn't.
+- 3-D Secure / bank verification is handled: the submission waits (1 hour) while Stripe shows the verification, then the server re-reads the PaymentIntent from Stripe (status, amount, currency and its own token) before saving the entry and sending emails.
+- **No double charges or duplicate entries:** an idempotency key on every charge, and each payment can only be finalized once (browser, retry and webhook can race safely).
+- Card-testing guard: 10 charge attempts per IP per hour (filter `spiral_forms_payment_attempts_per_hour`).
+- The entry's Credit Card row reads like `Paid $100.00 · Visa •••• 4242 · pi_…`, and the entry screen links to the payment in the Stripe Dashboard.
+
+Not included: subscriptions, refunds (do those in the Stripe Dashboard), coupons, quantity/multi-choice price fields, PayPal/Square.
+
 ## Moving a site off WPForms
 
 On the site, with both plugins active:
@@ -65,7 +89,9 @@ On the site, with both plugins active:
 4. **Swap embeds.** This replaces `[wpforms id="…"]` and the WPForms block in posts and pages, including Avada elements, with the Spiral form. A revision is saved for each page, so you can undo. Purge LiteSpeed or other page caches afterwards.
 5. **Import new entries.** This picks up anything submitted to WPForms since the first import. Then deactivate WPForms.
 
-Not converted yet (shown as notes on the Import screen): CSV email attachments, conditional notifications, multi-page forms, integrations (Constant Contact, Brevo…), invisible reCAPTCHA v2.
+**Payment forms:** Stripe card fields and single-item prices are converted, along with the payment description and receipt email. Imported entries keep their WPForms payment record (amount, Visa •••• 1234, the `pi_…` id with a Stripe Dashboard link). WPForms' Stripe connection can't be reused: add the client's Stripe keys in Settings → Payments **before** swapping the form in, and do a test-mode payment first.
+
+Not converted yet (shown as notes on the Import screen): CSV email attachments, conditional notifications, multi-page forms, integrations (Constant Contact, Brevo…), invisible reCAPTCHA v2, recurring payments, payment fields other than a single item.
 
 ## Developer hooks
 
@@ -89,7 +115,7 @@ Deleting the plugin **keeps** forms and entries, so a reinstall loses nothing. T
 
 - **Next:** Avada (Fusion) forms importer, test on spiral.tech, then switch stonelawfl.com over
 - **Phase 2:** better drag-and-drop builder with live preview, multi-page forms, richer show/hide rules
-- **Phase 3:** webhooks, Mailchimp/email lists, Stripe, others as needed
+- **Phase 3:** webhooks, Mailchimp/email lists, others as needed (Stripe one-time payments shipped in 0.5)
 
 **Findings so far (Nov 2026):** garylawgroup.com and stonelawfl.com use WPForms Pro for simple contact and intake forms. They use name (first/last), email, phone, address, radio, text, date, a single show/hide rule, reCAPTCHA (Stone uses v3), AJAX submit and 365-day retention. Spam is heavy: on Stone it outnumbers real entries 5 to 1. spiral.tech uses Avada forms, including a file upload.
 
@@ -97,7 +123,7 @@ Deleting the plugin **keeps** forms and entries, so a reinstall loses nothing. T
 
 ```
 spiral-forms.php          bootstrap
-includes/                 core: forms (CPT), entries (DB), renderer, submission, smart tags, spam, block, updater
+includes/                 core: forms (CPT), entries (DB), renderer, submission, payments (Stripe), smart tags, spam, block, updater
 admin/                    builder, forms list, entries list/export, settings
 assets/                   front-end + admin CSS/JS (no build step)
 blocks/form/              Gutenberg block (server-rendered)

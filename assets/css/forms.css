@@ -87,3 +87,22 @@
 .sf-field fieldset .sf-parts + .sf-description { margin-top: .4em; }
 .sf-wrap input[type="file"] { display: block; max-width: 100%; padding: .4em 0; font: inherit; }
 .sf-file-hint { font-size: .85em; opacity: .7; margin-top: .2em; }
+
+/* Payments */
+.sf-price { font-size: 1.15em; font-weight: 600; }
+.sf-field.sf-price-hidden { display: none; }
+.sf-money { display: flex; align-items: stretch; }
+.sf-money-symbol {
+	display: flex; align-items: center; padding: 0 .7em;
+	border: 1px solid var(--sf-field-border, var(--sf-border)); border-right: 0;
+	border-radius: var(--sf-radius) 0 0 var(--sf-radius);
+	background: rgba(0, 0, 0, .04); color: var(--sf-field-text, #1e1e1e);
+}
+.sf-wrap .sf-money input[type="text"] { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.sf-stripe { min-height: 3em; }
+.sf-total { margin-top: .6em; color: var(--sf-label-color, inherit); }
+.sf-test-mode {
+	margin-top: .6em; padding: .45em .7em; font-size: .85em;
+	border-left: 3px solid #dba617; background: rgba(219, 166, 23, .1); color: #1e1e1e;
+}
+.sf-notice { border-left: 3px solid var(--sf-error); padding: .5em .8em; background: rgba(179, 45, 46, .06); }

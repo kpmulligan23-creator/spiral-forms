@@ -18,6 +18,8 @@ class Spiral_Forms_Smart_Tags {
 			'{entry_id}'       => __( 'Entry ID', 'spiral-forms' ),
 			'{date}'           => __( 'Submission date', 'spiral-forms' ),
 			'{user_ip}'        => __( 'Submitter IP address', 'spiral-forms' ),
+			'{payment_total}'  => __( 'Amount paid (payment forms)', 'spiral-forms' ),
+			'{payment_id}'     => __( 'Stripe payment ID (payment forms)', 'spiral-forms' ),
 		);
 	}
 
@@ -56,6 +58,8 @@ class Spiral_Forms_Smart_Tags {
 			'{entry_id}'    => (string) ( $context['entry_id'] ?? '' ),
 			'{date}'        => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
 			'{user_ip}'     => $context['ip'] ?? '',
+			'{payment_total}' => ! empty( $context['payment'] ) ? Spiral_Forms_Payments::format( $context['payment']['amount'], $context['payment']['currency'] ) : '',
+			'{payment_id}'  => (string) ( $context['payment']['id'] ?? '' ),
 		);
 		foreach ( $map as $tag => $val ) {
 			$map[ $tag ] = $esc( $val );

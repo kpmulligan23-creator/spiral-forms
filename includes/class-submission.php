@@ -35,6 +35,16 @@ class Spiral_Forms_Submission {
 		// phpcs:enable
 
 		$result = self::process( $form, $post );
+		if ( ! empty( $result['requires_action'] ) ) {
+			// The bank wants 3-D Secure: the browser shows it, then calls spiral_forms_payment_complete.
+			wp_send_json_success(
+				array(
+					'requires_action' => true,
+					'client_secret'   => $result['client_secret'],
+					'token'           => $result['token'],
+				)
+			);
+		}
 		if ( ! $result['success'] ) {
 			wp_send_json_error(
 				array(
@@ -43,11 +53,19 @@ class Spiral_Forms_Submission {
 				)
 			);
 		}
+		if ( ! empty( $result['done'] ) ) {
+			wp_send_json_success( $result['done'] ); // A payment that was already saved (retried request).
+		}
+		self::send_success( $form, $result['message'] );
+	}
+
+	/** JSON success response: redirect or confirmation message. */
+	public static function send_success( array $form, $message ) {
 		$s = $form['settings'];
 		if ( 'redirect' === $s['confirmation_type'] && $s['redirect_url'] ) {
 			wp_send_json_success( array( 'redirect' => $s['redirect_url'] ) );
 		}
-		wp_send_json_success( array( 'message' => wp_kses_post( wpautop( $result['message'] ) ) ) );
+		wp_send_json_success( array( 'message' => wp_kses_post( wpautop( $message ) ) ) );
 	}
 
 	public static function state( $form_id ) {
@@ -67,6 +85,15 @@ class Spiral_Forms_Submission {
 		// phpcs:enable
 
 		$result = self::process( $form, $post );
+
+		if ( ! empty( $result['requires_action'] ) ) {
+			// Card verification needs JavaScript; without it the payment can't be finished.
+			$result = array(
+				'success' => false,
+				'values'  => $result['values'],
+				'errors'  => array( '_form' => __( 'Your bank needs to verify this payment. Please enable JavaScript and submit the form again.', 'spiral-forms' ) ),
+			);
+		}
 
 		if ( true === $result['success'] ) {
 			$s = $form['settings'];
@@ -123,10 +150,12 @@ class Spiral_Forms_Submission {
 			$values[ $f['id'] ] = self::sanitize_value( $f, $raw[ $f['id'] ] ?? null );
 		}
 
+		$visible = array();
 		foreach ( $form['fields'] as $f ) {
 			if ( ! Spiral_Forms_Forms::is_visible( $f, self::condition_values( $form, $values ) ) ) {
 				continue; // Hidden by show/hide rules: not validated, not stored, not emailed.
 			}
+			$visible[] = $f['id'];
 			$value = $values[ $f['id'] ];
 			$error = 'file' === $f['type'] ? Spiral_Forms_Uploads::validate( $f, $pending[ $f['id'] ] ) : self::validate_value( $f, $value );
 			if ( $error ) {
@@ -151,12 +180,25 @@ class Spiral_Forms_Submission {
 			'user_id'    => get_current_user_id(),
 		);
 
+		$card     = Spiral_Forms_Payments::card_field( $form );
+		$total    = Spiral_Forms_Payments::total( $form, $values, $visible );
+		$pay_due  = $card && in_array( $card['id'], $visible, true ) && $total > 0;
+
 		$spam = Spiral_Forms_Spam::check( $post );
 		if ( 'spam' === $spam ) {
-			// Keep it for review (Entries → Spam), send nothing, and look successful to the bot.
+			// Keep it for review (Entries → Spam) and send nothing.
 			if ( ! empty( $form['settings']['store_entries'] ) && ! empty( $form['settings']['store_spam'] ) && $data ) {
 				Spiral_Forms_Entries::insert( $form['id'], $data, $meta + array( 'status' => 'spam' ) );
 			}
+			if ( $pay_due ) {
+				// Never tell someone a payment went through when it didn't: no charge, and say so.
+				return array(
+					'success' => false,
+					'errors'  => array( '_form' => __( 'We could not verify your submission, so your card was not charged. Please try again.', 'spiral-forms' ) ),
+					'values'  => $values,
+				);
+			}
+			// Look successful to the bot.
 			return array(
 				'success' => true,
 				'errors'  => array(),
@@ -177,23 +219,102 @@ class Spiral_Forms_Submission {
 			);
 		}
 
+		// Everything checks out: move uploads into private storage (before any payment step,
+		// because PHP deletes the temporary files when this request ends).
+		foreach ( $pending as $fid => $list ) {
+			if ( isset( $data[ $fid ] ) && $list ) {
+				$data[ $fid ]['value'] = Spiral_Forms_Uploads::store( $list );
+			}
+		}
+
+		$payment = null;
+		if ( $pay_due ) {
+			$charge = Spiral_Forms_Payments::charge( $form, $data, $post, $total, $meta );
+
+			if ( 'error' === $charge['status'] ) {
+				Spiral_Forms_Uploads::delete_entry_files( array( 'fields' => $data ) );
+				return array(
+					'success' => false,
+					'errors'  => array( $charge['field'] => $charge['message'] ),
+					'values'  => $values,
+				);
+			}
+
+			$token = $charge['token'];
+			$done  = Spiral_Forms_Payments::done( $token );
+			if ( $done || ( 'paid' === $charge['status'] && ! Spiral_Forms_Payments::claim( $token ) ) ) {
+				// A repeat of a submission that was already paid and saved: don't save it twice.
+				Spiral_Forms_Uploads::delete_entry_files( array( 'fields' => $data ) );
+				return array(
+					'success' => true,
+					'errors'  => array(),
+					'values'  => array(),
+					'done'    => $done ? $done : array( 'message' => wp_kses_post( wpautop( $form['settings']['confirmation_message'] ) ) ),
+					'message' => $form['settings']['confirmation_message'],
+				);
+			}
+
+			if ( 'action' === $charge['status'] ) {
+				if ( ! get_transient( 'sf_pay_' . $token ) ) {
+					Spiral_Forms_Payments::park(
+						$token,
+						array(
+							'form_id'   => $form['id'],
+							'card_id'   => $card['id'],
+							'intent_id' => $charge['intent']['id'],
+							'amount'    => (int) $charge['intent']['amount'],
+							'currency'  => strtolower( (string) $charge['intent']['currency'] ),
+							'data'      => $data,
+							'meta'      => $meta,
+						)
+					);
+				} else {
+					Spiral_Forms_Uploads::delete_entry_files( array( 'fields' => $data ) ); // Already parked by the first request.
+				}
+				return array(
+					'success'         => false,
+					'requires_action' => true,
+					'client_secret'   => $charge['intent']['client_secret'],
+					'token'           => $token,
+					'errors'          => array(),
+					'values'          => $values,
+				);
+			}
+
+			$payment = Spiral_Forms_Payments::summary( $charge['intent'] );
+			$data    = Spiral_Forms_Payments::apply( $data, $card['id'], $payment );
+		} elseif ( $card && isset( $data[ $card['id'] ] ) ) {
+			$data[ $card['id'] ]['value'] = __( 'No payment due', 'spiral-forms' );
+		}
+
+		$message = self::finalize( $form, $data, $meta, $payment );
+		if ( $payment ) {
+			Spiral_Forms_Payments::mark_done( $token, $form, $message );
+		}
+
+		return array(
+			'success'  => true,
+			'errors'   => array(),
+			'values'   => array(),
+			'message'  => $message,
+		);
+	}
+
+	/**
+	 * Save the entry, send the notifications and fire the hook. Uploads must already be stored.
+	 * Also used to finish payments that needed card verification.
+	 *
+	 * @return string Confirmation message (smart tags replaced).
+	 */
+	public static function finalize( array $form, array $data, array $meta, $payment = null ) {
 		$context = array(
 			'form'     => $form,
 			'values'   => $data,
 			'entry_id' => 0,
-			'page_url' => $meta['page_url'],
-			'ip'       => $meta['ip'],
+			'page_url' => $meta['page_url'] ?? '',
+			'ip'       => $meta['ip'] ?? '',
+			'payment'  => $payment,
 		);
-
-		// Everything checks out: move uploads into private storage.
-		$stored = array();
-		foreach ( $pending as $fid => $list ) {
-			if ( isset( $data[ $fid ] ) && $list ) {
-				$data[ $fid ]['value'] = Spiral_Forms_Uploads::store( $list );
-				$stored                = array_merge( $stored, $data[ $fid ]['value'] );
-			}
-		}
-		$context['values'] = $data;
 
 		if ( ! empty( $form['settings']['store_entries'] ) ) {
 			$context['entry_id'] = Spiral_Forms_Entries::insert( $form['id'], $data, $meta );
@@ -201,20 +322,14 @@ class Spiral_Forms_Submission {
 
 		self::send_notifications( $form, $context );
 
-		if ( empty( $form['settings']['store_entries'] ) && $stored ) {
+		if ( empty( $form['settings']['store_entries'] ) ) {
 			// No entry to keep them with: files were only needed for the emails.
 			Spiral_Forms_Uploads::delete_entry_files( array( 'fields' => $data ) );
 		}
 
 		do_action( 'spiral_forms_submission_complete', $form, $data, $context['entry_id'], $context );
 
-		return array(
-			'success'  => true,
-			'errors'   => array(),
-			'values'   => array(),
-			'entry_id' => $context['entry_id'],
-			'message'  => Spiral_Forms_Smart_Tags::replace( $form['settings']['confirmation_message'], $context, 'html' ),
-		);
+		return Spiral_Forms_Smart_Tags::replace( $form['settings']['confirmation_message'], $context, 'html' );
 	}
 
 	/** Sub-inputs of composite fields. */
@@ -240,6 +355,9 @@ class Spiral_Forms_Submission {
 
 	/** Composite values become a readable string for storage/email/CSV. */
 	private static function storage_value( array $f, $value ) {
+		if ( 'payment_single' === $f['type'] ) {
+			return Spiral_Forms_Payments::format( Spiral_Forms_Payments::item_cents( $f, $value ) );
+		}
 		if ( 'name' === $f['type'] && is_array( $value ) ) {
 			return trim( $value['first'] . ' ' . $value['last'] );
 		}
@@ -251,6 +369,13 @@ class Spiral_Forms_Submission {
 	}
 
 	private static function sanitize_value( array $f, $raw ) {
+		if ( 'stripe_card' === $f['type'] ) {
+			return ''; // Card details go straight to Stripe; nothing is posted here.
+		}
+		if ( 'payment_single' === $f['type'] ) {
+			// Only a "customer enters the amount" item takes input; fixed prices come from the form.
+			return 'user' === $f['format'] && is_scalar( $raw ) ? trim( sanitize_text_field( mb_substr( (string) $raw, 0, 30 ) ) ) : '';
+		}
 		$parts = self::parts( $f );
 		if ( $parts ) {
 			$out = array();
@@ -283,6 +408,27 @@ class Spiral_Forms_Submission {
 	}
 
 	private static function validate_value( array $f, $value ) {
+		if ( 'stripe_card' === $f['type'] ) {
+			return ''; // Checked when charging.
+		}
+		if ( 'payment_single' === $f['type'] ) {
+			if ( 'user' !== $f['format'] ) {
+				return '';
+			}
+			if ( '' === $value ) {
+				return ! empty( $f['required'] ) ? __( 'This field is required.', 'spiral-forms' ) : '';
+			}
+			$cents = Spiral_Forms_Payments::to_cents( $value );
+			if ( $cents < Spiral_Forms_Payments::MIN_CENTS || $cents > Spiral_Forms_Payments::MAX_CENTS ) {
+				/* translators: %s: minimum amount, e.g. $0.50 */
+				return sprintf( __( 'Please enter an amount of at least %s.', 'spiral-forms' ), Spiral_Forms_Payments::format( Spiral_Forms_Payments::MIN_CENTS ) );
+			}
+			if ( '' !== $f['min'] && $cents < Spiral_Forms_Payments::to_cents( $f['min'] ) ) {
+				/* translators: %s: minimum amount */
+				return sprintf( __( 'Please enter an amount of at least %s.', 'spiral-forms' ), Spiral_Forms_Payments::format( Spiral_Forms_Payments::to_cents( $f['min'] ) ) );
+			}
+			return '';
+		}
 		if ( self::parts( $f ) ) {
 			$required = 'address' === $f['type'] ? array( 'address1', 'city', 'state', 'postal' ) : array( 'first', 'last' );
 			$any      = (bool) array_filter( $value, 'strlen' );

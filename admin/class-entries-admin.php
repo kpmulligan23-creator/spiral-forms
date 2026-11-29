@@ -266,6 +266,19 @@ class Spiral_Forms_Entries_Admin {
 							<p><span class="sf-badge"><?php esc_html_e( 'Spam', 'spiral-forms' ); ?></span>
 							<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=spiral_forms_not_spam&entry_id=' . $id ), 'sf_not_spam_' . $id ) ); ?>"><?php esc_html_e( 'Not spam', 'spiral-forms' ); ?></a></p>
 						<?php endif; ?>
+						<?php
+						foreach ( $entry['fields'] as $f ) :
+							if ( empty( $f['payment'] ) || ! is_array( $f['payment'] ) ) {
+								continue;
+							}
+							$pay  = $f['payment'];
+							$link = Spiral_Forms_Payments::dashboard_url( $pay );
+							?>
+							<p><strong><?php esc_html_e( 'Payment', 'spiral-forms' ); ?>:</strong> <?php echo esc_html( Spiral_Forms_Payments::format( (int) ( $pay['amount'] ?? 0 ), (string) ( $pay['currency'] ?? '' ) ) . ' · ' . ( $pay['status'] ?? '' ) . ( 'test' === ( $pay['mode'] ?? '' ) ? ' (test)' : '' ) ); ?>
+							<?php if ( $link ) : ?>
+								<br><a href="<?php echo esc_url( $link ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'View in Stripe', 'spiral-forms' ); ?></a>
+							<?php endif; ?></p>
+						<?php endforeach; ?>
 						<p><strong><?php esc_html_e( 'IP', 'spiral-forms' ); ?>:</strong> <?php echo esc_html( $entry['ip'] ); ?></p>
 						<?php if ( $entry['user_id'] ) : ?>
 							<?php $u = get_userdata( $entry['user_id'] ); ?>

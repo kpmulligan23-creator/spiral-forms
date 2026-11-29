@@ -59,19 +59,33 @@
 	}
 
 	function input( key, label, value, type ) {
-		return '<p><label>' + esc( label ) + '<br><input type="' + ( type || 'text' ) + '" class="widefat" data-key="' + key + '" value="' + esc( value ) + '"></label></p>';
+		return '<p><label>' + esc( label ) + '<br><input type="' + ( type || 'text' ) + '"' + ( type === 'number' ? ' step="any"' : '' ) + ' class="widefat" data-key="' + key + '" value="' + esc( value ) + '"></label></p>';
 	}
 
 	function fieldBody( f ) {
 		var ty = typeMap[ f.type ] || {};
 		var html = '';
+		var pay = f.type === 'payment_single';
+		var userAmount = pay && f.format === 'user';
 		html += input( 'label', t.label, f.label );
 		html += input( 'id', t.fieldId, f.id );
-		html += '<p><label><input type="checkbox" data-key="required"' + ( f.required ? ' checked' : '' ) + '> ' + esc( t.required ) + '</label></p>';
+		if ( f.type === 'stripe_card' ) {
+			html += '<p class="description">' + esc( t.cardNote ) + '</p>';
+		} else if ( ! pay || userAmount ) {
+			html += '<p><label><input type="checkbox" data-key="required"' + ( f.required ? ' checked' : '' ) + '> ' + esc( t.required ) + '</label></p>';
+		}
+		if ( pay ) {
+			html += '<p><label>' + esc( t.priceFormat ) + '<br><select data-key="format">'
+				+ [ [ 'single', t.priceSingle ], [ 'hidden', t.priceHidden ], [ 'user', t.priceUser ] ].map( function ( o ) {
+					return '<option value="' + o[ 0 ] + '"' + ( ( f.format || 'single' ) === o[ 0 ] ? ' selected' : '' ) + '>' + esc( o[ 1 ] ) + '</option>';
+				} ).join( '' )
+				+ '</select></label></p>';
+			html += userAmount ? input( 'min', t.minAmount, f.min, 'number' ) : input( 'price', t.price, f.price, 'number' );
+		}
 		if ( ty.options ) {
 			html += '<p><label>' + esc( t.options ) + '<br><textarea class="widefat" rows="5" data-key="options">' + esc( ( f.options || [] ).join( '\n' ) ) + '</textarea></label></p>';
 		}
-		if ( [ 'checkbox', 'radio', 'date', 'address', 'file' ].indexOf( f.type ) === -1 && ! ( f.type === 'name' && f.format === 'first-last' ) ) {
+		if ( [ 'checkbox', 'radio', 'date', 'address', 'file', 'stripe_card' ].indexOf( f.type ) === -1 && ! ( f.type === 'name' && f.format === 'first-last' ) && ( ! pay || userAmount ) ) {
 			html += input( 'placeholder', t.placeholder, f.placeholder );
 		}
 		if ( f.type === 'file' ) {
@@ -88,7 +102,7 @@
 				+ '<option value="first-last"' + ( f.format === 'first-last' ? ' selected' : '' ) + '>' + esc( t.nameFirstLast ) + '</option>'
 				+ '</select></label></p>';
 		}
-		if ( [ 'address', 'file' ].indexOf( f.type ) === -1 && ! ( f.type === 'name' && f.format === 'first-last' ) ) {
+		if ( [ 'address', 'file', 'stripe_card', 'payment_single' ].indexOf( f.type ) === -1 && ! ( f.type === 'name' && f.format === 'first-last' ) ) {
 			html += input( 'default', t.default, f.default );
 		}
 		html += input( 'css_class', t.cssClass, f.css_class );
@@ -205,6 +219,10 @@
 	$( document ).on( 'click', '.sf-add-field', function () {
 		var type = $( this ).data( 'type' );
 		var ty = typeMap[ type ];
+		if ( type === 'stripe_card' && state.fields.some( function ( x ) { return x.type === 'stripe_card'; } ) ) {
+			window.alert( t.oneCard );
+			return;
+		}
 		var f = {
 			id: uniqueId( slug( ty.label ) ),
 			type: type,
@@ -217,7 +235,8 @@
 			css_class: '',
 			min: '',
 			max: '',
-			format: type === 'name' ? 'first-last' : '',
+			format: type === 'name' ? 'first-last' : ( type === 'payment_single' ? 'single' : '' ),
+			price: type === 'payment_single' ? '10.00' : '',
 			extensions: type === 'file' ? cfg.defaultExtensions : '',
 			max_size: type === 'file' ? 10 : '',
 			max_files: 1,
@@ -369,7 +388,23 @@
 
 	/* ---------- Settings ---------- */
 
+	// Receipt email dropdown lists the form's Email fields.
+	function renderReceiptOptions() {
+		var $sel = $( '#sf-s-payment_receipt_field' );
+		var html = '<option value="">' + esc( t.noReceipt ) + '</option>';
+		state.fields.forEach( function ( f ) {
+			if ( f.type === 'email' ) {
+				html += '<option value="' + esc( f.id ) + '">' + esc( f.label || f.id ) + '</option>';
+			}
+		} );
+		$sel.html( html ).val( state.settings.payment_receipt_field || '' );
+		$( '.sf-when-payment' ).toggle( state.fields.some( function ( f ) {
+			return f.type === 'stripe_card';
+		} ) );
+	}
+
 	function renderSettings() {
+		renderReceiptOptions();
 		$( '[data-setting]' ).each( function () {
 			var key = $( this ).data( 'setting' );
 			var val = state.settings[ key ];
@@ -533,6 +568,9 @@
 		$( '.sf-tab-panel' ).attr( 'hidden', true ).filter( '[data-panel="' + tab + '"]' ).removeAttr( 'hidden' );
 		if ( tab === 'notifications' ) {
 			renderNotifications(); // refresh field list in tag dropdowns
+		}
+		if ( tab === 'settings' ) {
+			renderReceiptOptions();
 		}
 		history.replaceState( null, '', '#' + tab );
 	} );
