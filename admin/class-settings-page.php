@@ -32,9 +32,16 @@ class Spiral_Forms_Settings_Page {
 			'recaptcha_threshold'  => min( 1, max( 0, (float) ( $input['recaptcha_threshold'] ?? 0.5 ) ) ),
 			'github_token'         => sanitize_text_field( $input['github_token'] ?? '' ),
 			'load_css'             => empty( $input['load_css'] ) ? 0 : 1,
+			'stripe_mode'          => ( $input['stripe_mode'] ?? '' ) === 'live' ? 'live' : 'test',
+			'stripe_test_pk'       => sanitize_text_field( $input['stripe_test_pk'] ?? '' ),
+			'stripe_test_sk'       => sanitize_text_field( $input['stripe_test_sk'] ?? '' ),
+			'stripe_live_pk'       => sanitize_text_field( $input['stripe_live_pk'] ?? '' ),
+			'stripe_live_sk'       => sanitize_text_field( $input['stripe_live_sk'] ?? '' ),
+			'stripe_webhook_secret' => sanitize_text_field( $input['stripe_webhook_secret'] ?? '' ),
+			'stripe_currency'      => isset( Spiral_Forms_Payments::CURRENCIES[ $input['stripe_currency'] ?? '' ] ) ? $input['stripe_currency'] : 'usd',
 		);
 		// Masked secrets: keep the stored value unless a new one was typed.
-		foreach ( array( 'turnstile_secret_key', 'recaptcha_secret_key', 'github_token' ) as $k ) {
+		foreach ( array( 'turnstile_secret_key', 'recaptcha_secret_key', 'github_token', 'stripe_test_sk', 'stripe_live_sk', 'stripe_webhook_secret' ) as $k ) {
 			if ( '' === $out[ $k ] || self::mask( $old[ $k ] ) === $out[ $k ] ) {
 				$out[ $k ] = ! empty( $input[ $k . '_clear' ] ) ? '' : $old[ $k ];
 			}
@@ -127,6 +134,62 @@ class Spiral_Forms_Settings_Page {
 					<tr>
 						<th><?php esc_html_e( 'reCAPTCHA secret key', 'spiral-forms' ); ?></th>
 						<td><?php self::secret_field( 'recaptcha_secret_key', $s['recaptcha_secret_key'] ); ?></td>
+					</tr>
+				</table>
+
+				<h2 id="payments"><?php esc_html_e( 'Payments (Stripe)', 'spiral-forms' ); ?></h2>
+				<p class="description"><?php esc_html_e( 'Used by the Credit Card (Stripe) field. Get the keys in your Stripe Dashboard → Developers → API keys (use the client\'s own Stripe account). Test keys start with pk_test_ / sk_test_, live keys with pk_live_ / sk_live_ (a restricted rk_live_ key with PaymentIntents write access also works).', 'spiral-forms' ); ?></p>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th><?php esc_html_e( 'Status', 'spiral-forms' ); ?></th>
+						<td>
+							<?php if ( Spiral_Forms_Payments::is_ready() ) : ?>
+								<strong style="color:#008a20"><?php echo 'live' === Spiral_Forms_Payments::mode() ? esc_html__( 'Ready — LIVE mode, cards are really charged.', 'spiral-forms' ) : esc_html__( 'Ready — test mode (no real charges; use card 4242 4242 4242 4242).', 'spiral-forms' ); ?></strong>
+							<?php else : ?>
+								<strong style="color:#b32d2e"><?php esc_html_e( 'Not set up — add both keys for the selected mode.', 'spiral-forms' ); ?></strong>
+							<?php endif; ?>
+						</td>
+					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Mode', 'spiral-forms' ); ?></th>
+						<td>
+							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[stripe_mode]" value="test" <?php checked( $s['stripe_mode'], 'test' ); ?>> <?php esc_html_e( 'Test', 'spiral-forms' ); ?></label><br>
+							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[stripe_mode]" value="live" <?php checked( $s['stripe_mode'], 'live' ); ?>> <?php esc_html_e( 'Live', 'spiral-forms' ); ?></label>
+						</td>
+					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Test publishable key', 'spiral-forms' ); ?></th>
+						<td><input type="text" class="regular-text code" name="<?php echo esc_attr( $opt ); ?>[stripe_test_pk]" value="<?php echo esc_attr( $s['stripe_test_pk'] ); ?>" placeholder="pk_test_…"></td>
+					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Test secret key', 'spiral-forms' ); ?></th>
+						<td><?php self::secret_field( 'stripe_test_sk', $s['stripe_test_sk'] ); ?></td>
+					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Live publishable key', 'spiral-forms' ); ?></th>
+						<td><input type="text" class="regular-text code" name="<?php echo esc_attr( $opt ); ?>[stripe_live_pk]" value="<?php echo esc_attr( $s['stripe_live_pk'] ); ?>" placeholder="pk_live_…"></td>
+					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Live secret key', 'spiral-forms' ); ?></th>
+						<td><?php self::secret_field( 'stripe_live_sk', $s['stripe_live_sk'] ); ?></td>
+					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Currency', 'spiral-forms' ); ?></th>
+						<td><select name="<?php echo esc_attr( $opt ); ?>[stripe_currency]">
+							<?php foreach ( Spiral_Forms_Payments::CURRENCIES as $code => $sym ) : ?>
+								<option value="<?php echo esc_attr( $code ); ?>" <?php selected( $s['stripe_currency'], $code ); ?>><?php echo esc_html( strtoupper( $code ) . ' (' . $sym . ')' ); ?></option>
+							<?php endforeach; ?>
+						</select></td>
+					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Webhook signing secret', 'spiral-forms' ); ?></th>
+						<td>
+							<?php self::secret_field( 'stripe_webhook_secret', $s['stripe_webhook_secret'] ); ?>
+							<p class="description">
+								<?php esc_html_e( 'Optional but recommended. In Stripe → Developers → Webhooks, add this endpoint for the event payment_intent.succeeded, then paste its signing secret (whsec_…). It saves the entry even if a customer closes the page during card verification.', 'spiral-forms' ); ?><br>
+								<code><?php echo esc_html( Spiral_Forms_Payments::webhook_url() ); ?></code>
+							</p>
+						</td>
 					</tr>
 				</table>
 

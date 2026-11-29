@@ -147,8 +147,11 @@ class Spiral_Forms_Importer {
 			'url'           => 'text',
 			'gdpr-checkbox' => 'checkbox',
 			'file-upload'   => 'file',
+			'payment-single'     => 'payment_single',
+			'stripe-credit-card' => 'stripe_card',
 		);
-		$silent_skip = array( 'divider', 'html', 'content', 'pagebreak', 'captcha', 'internal-information', 'entry-preview' );
+		$silent_skip = array( 'divider', 'html', 'content', 'pagebreak', 'captcha', 'internal-information', 'entry-preview', 'payment-total' );
+		$has_card    = false;
 
 		foreach ( (array) ( $wpf['fields'] ?? array() ) as $wf ) {
 			$wf   = (array) $wf;
@@ -164,7 +167,17 @@ class Spiral_Forms_Importer {
 				continue;
 			}
 
+			if ( 'stripe-credit-card' === $type ) {
+				if ( $has_card ) {
+					continue;
+				}
+				$has_card = true;
+			}
+
 			$label = (string) ( $wf['label'] ?? '' );
+			if ( 'stripe-credit-card' === $type && 'stripe credit card' === strtolower( trim( $label ) ) ) {
+				$label = __( 'Credit Card', 'spiral-forms' );
+			}
 			$base  = sanitize_key( trim( preg_replace( '/[^A-Za-z0-9_\-]+/', '_', $label ? $label : $type ), '_' ) );
 			$base  = substr( $base ? $base : 'field', 0, 40 );
 			$sid   = $base;
@@ -199,9 +212,10 @@ class Spiral_Forms_Importer {
 				'required'    => ! empty( $wf['required'] ) ? 1 : 0,
 				'options'     => $opts,
 				'css_class'   => (string) ( $wf['css'] ?? '' ),
-				'min'         => $wf['min'] ?? '',
+				'min'         => 'payment-single' === $type ? (string) ( $wf['min_price'] ?? '' ) : ( $wf['min'] ?? '' ),
 				'max'         => $wf['max'] ?? '',
-				'format'      => 'name' === $type && 'simple' !== ( $wf['format'] ?? 'first-last' ) ? 'first-last' : '',
+				'format'      => self::field_format( $type, $wf ),
+				'price'       => 'payment-single' === $type ? (string) ( $wf['price'] ?? '' ) : '',
 				'extensions'  => 'file-upload' === $type ? (string) ( $wf['extensions'] ?? '' ) : '',
 				'max_size'    => 'file-upload' === $type && is_numeric( $wf['max_size'] ?? '' ) ? $wf['max_size'] : '',
 				'max_files'   => 'file-upload' === $type ? max( 1, (int) ( $wf['max_file_number'] ?? 1 ) ) : 1,
@@ -364,6 +378,26 @@ class Spiral_Forms_Importer {
 			}
 		}
 
+		// Payments.
+		$stripe = (array) ( $wpf['payments']['stripe'] ?? array() );
+		if ( $has_card ) {
+			$settings['payment_description'] = (string) ( $stripe['payment_description'] ?? '' );
+			$rid                              = (string) ( $stripe['receipt_email'] ?? '' );
+			$settings['payment_receipt_field'] = isset( $map[ $rid ] ) ? $map[ $rid ] : '';
+			if ( ! Spiral_Forms_Payments::is_ready() ) {
+				$warnings[] = __( 'This form takes card payments: add your Stripe keys in Spiral Forms → Settings → Payments before you swap it in. WPForms\' Stripe connection can\'t be reused.', 'spiral-forms' );
+			}
+			if ( ! empty( $stripe['enable_recurring'] ) ) {
+				$warnings[] = __( 'Recurring (subscription) payments are not supported; only one-time payments were imported.', 'spiral-forms' );
+			}
+		}
+		foreach ( array( 'paypal_standard', 'paypal_commerce', 'square', 'authorize_net' ) as $gw ) {
+			if ( ! empty( $wpf['payments'][ $gw ] ) && array_filter( (array) $wpf['payments'][ $gw ] ) ) {
+				/* translators: %s: payment gateway */
+				$warnings[] = sprintf( __( 'Payments through %s are not supported; only Stripe is.', 'spiral-forms' ), $gw );
+			}
+		}
+
 		$providers = array_filter( (array) ( $wpf['providers'] ?? array() ) );
 		if ( $providers ) {
 			/* translators: %s: integration names */
@@ -379,6 +413,32 @@ class Spiral_Forms_Importer {
 			'map'      => $map,
 			'warnings' => array_values( array_unique( $warnings ) ),
 		);
+	}
+
+	private static function field_format( $type, array $wf ) {
+		if ( 'name' === $type ) {
+			return 'simple' !== ( $wf['format'] ?? 'first-last' ) ? 'first-last' : '';
+		}
+		if ( 'payment-single' === $type ) {
+			$f = (string) ( $wf['format'] ?? 'single' );
+			return 'user' === $f ? 'user' : ( 'hidden' === $f ? 'hidden' : 'single' );
+		}
+		return '';
+	}
+
+	/** WPForms' payment record for an entry (wpforms_payments table, WPForms 1.8.2+), or null. */
+	private static function wpforms_payment( $entry_id ) {
+		global $wpdb;
+		static $has = null;
+		$table = $wpdb->prefix . 'wpforms_payments';
+		if ( null === $has ) {
+			$has = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
+		}
+		if ( ! $has ) {
+			return null;
+		}
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE entry_id = %d ORDER BY id DESC LIMIT 1", $entry_id ), ARRAY_A ); // phpcs:ignore
+		return $row ? $row : null;
 	}
 
 	/** {field_id="3"} → {field:email}, {date format="…"} → {date}. */
@@ -459,12 +519,40 @@ class Spiral_Forms_Importer {
 					if ( 'checkbox' === ( $v['type'] ?? '' ) && is_string( $val ) && '' !== $val ) {
 						$val = array_map( 'trim', explode( "\n", $val ) );
 					}
+					$extra = array();
+					if ( 'payment-single' === ( $v['type'] ?? '' ) ) {
+						$val = html_entity_decode( (string) $val, ENT_QUOTES, 'UTF-8' ); // WPForms stores "&#36;100.00".
+						$val = preg_replace( '/^(\D+)\s+(?=\d)/', '$1', $val );
+					}
+					if ( 'stripe-credit-card' === ( $v['type'] ?? '' ) ) {
+						$pay = self::wpforms_payment( (int) $row['entry_id'] );
+						if ( $pay ) {
+							// WPForms keeps "xxxx xxxx xxxx 2639\nVisa" (or "-") on the entry.
+							$last4 = preg_match( '/(\d{4})\s*(?:\n|$)/', (string) $val, $m4 ) ? $m4[1] : '';
+							$lines = preg_split( '/\R/', trim( (string) $val ) );
+							$brand = $last4 && count( $lines ) > 1 ? strtolower( trim( end( $lines ) ) ) : '';
+							$extra = array(
+								'payment' => array(
+									'gateway'  => (string) $pay['gateway'],
+									'id'       => (string) $pay['transaction_id'],
+									'amount'   => (int) round( (float) $pay['total_amount'] * 100 ),
+									'currency' => strtolower( (string) $pay['currency'] ),
+									'status'   => 'completed' === $pay['status'] ? 'succeeded' : (string) $pay['status'],
+									'mode'     => 'live' === $pay['mode'] ? 'live' : 'test',
+									'brand'    => $brand,
+									'last4'    => $last4,
+								),
+							);
+							$val   = Spiral_Forms_Payments::describe( $extra['payment'] );
+						}
+					}
+					$wtype    = (string) ( $v['type'] ?? ( $types[ $wid ] ?? 'text' ) );
 					$fields[] = array(
 						'id'    => $sid,
 						'label' => (string) ( $labels[ $wid ] ?? ( $v['name'] ?? $sid ) ),
-						'type'  => (string) ( $v['type'] ?? ( $types[ $wid ] ?? 'text' ) ),
+						'type'  => array( 'payment-single' => 'payment_single', 'stripe-credit-card' => 'stripe_card' )[ $wtype ] ?? $wtype,
 						'value' => $val,
-					);
+					) + $extra;
 				}
 				$status = in_array( $row['status'], array( 'spam', 'trash' ), true ) ? 'spam' : '';
 				if ( 'trash' === $row['status'] ) {

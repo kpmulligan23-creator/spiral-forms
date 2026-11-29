@@ -83,6 +83,15 @@ class Spiral_Forms_Builder {
 					'opContains'   => __( 'contains', 'spiral-forms' ),
 					'opEmpty'      => __( 'is empty', 'spiral-forms' ),
 					'opNotEmpty'   => __( 'is not empty', 'spiral-forms' ),
+					'price'        => __( 'Price', 'spiral-forms' ),
+					'minAmount'    => __( 'Minimum amount (optional)', 'spiral-forms' ),
+					'priceFormat'  => __( 'Amount', 'spiral-forms' ),
+					'priceSingle'  => __( 'Fixed price, shown on the form', 'spiral-forms' ),
+					'priceHidden'  => __( 'Fixed price, hidden (still charged)', 'spiral-forms' ),
+					'priceUser'    => __( 'Customer enters the amount', 'spiral-forms' ),
+					'cardNote'     => __( 'Stripe collects the card details securely; they never touch this site. The amount charged is the total of the visible Payment Items. Set up the Stripe keys in Spiral Forms → Settings.', 'spiral-forms' ),
+					'oneCard'      => __( 'A form can only have one Credit Card field.', 'spiral-forms' ),
+					'noReceipt'    => __( '— No Stripe receipt —', 'spiral-forms' ),
 				),
 			)
 		);
@@ -187,6 +196,16 @@ class Spiral_Forms_Builder {
 						<tr>
 							<th><label for="sf-s-retention_days"><?php esc_html_e( 'Delete entries after', 'spiral-forms' ); ?></label></th>
 							<td><input type="number" min="0" step="1" class="small-text" id="sf-s-retention_days" data-setting="retention_days"> <?php esc_html_e( 'days (0 = keep forever)', 'spiral-forms' ); ?></td>
+						</tr>
+						<tr class="sf-when-payment">
+							<th><label for="sf-s-payment_description"><?php esc_html_e( 'Payment description', 'spiral-forms' ); ?></label></th>
+							<td><input type="text" class="regular-text" id="sf-s-payment_description" data-setting="payment_description">
+								<p class="description"><?php esc_html_e( 'Shown in Stripe and on the customer\'s card statement details. Blank = form name.', 'spiral-forms' ); ?></p></td>
+						</tr>
+						<tr class="sf-when-payment">
+							<th><label for="sf-s-payment_receipt_field"><?php esc_html_e( 'Stripe receipt email', 'spiral-forms' ); ?></label></th>
+							<td><select id="sf-s-payment_receipt_field" data-setting="payment_receipt_field"></select>
+								<p class="description"><?php esc_html_e( 'Stripe emails its receipt to this address (if receipts are turned on in the Stripe account).', 'spiral-forms' ); ?></p></td>
 						</tr>
 						<tr>
 							<th><label for="sf-s-css_class"><?php esc_html_e( 'Form CSS classes', 'spiral-forms' ); ?></label></th>

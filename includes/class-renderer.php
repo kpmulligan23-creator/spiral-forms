@@ -27,6 +27,8 @@ class Spiral_Forms_Renderer {
 					'tooMany' => __( 'Please upload no more than %d file(s).', 'spiral-forms' ),
 					/* translators: %s: file name */
 					'tooBig'  => __( '"%s" is too large.', 'spiral-forms' ),
+					'paying'  => __( 'Processing payment…', 'spiral-forms' ),
+					'payFail' => __( 'We could not reach the payment service. Your card has not been charged — please check your connection and try again.', 'spiral-forms' ),
 				),
 			)
 		);
@@ -47,6 +49,11 @@ class Spiral_Forms_Renderer {
 			wp_enqueue_style( 'spiral-forms' );
 		}
 		wp_enqueue_script( 'spiral-forms' );
+		$card = Spiral_Forms_Payments::card_field( $form );
+		if ( $card && Spiral_Forms_Payments::is_ready() ) {
+			wp_enqueue_script( 'stripe-js', 'https://js.stripe.com/v3/', array(), null, true ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- Stripe requires loading the live file.
+			wp_enqueue_script( 'spiral-forms-stripe', SPIRAL_FORMS_URL . 'assets/js/stripe.js', array( 'stripe-js', 'spiral-forms' ), SPIRAL_FORMS_VERSION, true );
+		}
 
 		$dom_id  = 'sf-form-' . $form['id'];
 		$state   = Spiral_Forms_Submission::state( $form['id'] );
@@ -72,7 +79,7 @@ class Spiral_Forms_Renderer {
 				<div class="sf-error-summary" role="alert"><?php esc_html_e( 'Please correct the errors below.', 'spiral-forms' ); ?></div>
 			<?php endif; ?>
 			<?php $multipart = in_array( 'file', array_column( $form['fields'], 'type' ), true ); ?>
-			<form class="sf-form" method="post" action="<?php echo esc_url( '#' . $dom_id ); ?>"<?php echo $multipart ? ' enctype="multipart/form-data"' : ''; ?> novalidate>
+			<form class="sf-form" method="post" action="<?php echo esc_url( '#' . $dom_id ); ?>"<?php echo $multipart ? ' enctype="multipart/form-data"' : ''; ?><?php echo $card ? ' data-sf-payment="1"' : ''; ?> novalidate>
 				<input type="hidden" name="spiral_form_id" value="<?php echo esc_attr( $form['id'] ); ?>">
 				<?php
 				$current = array();
@@ -97,6 +104,30 @@ class Spiral_Forms_Renderer {
 		</div>
 		<?php
 		return ob_get_clean();
+	}
+
+	/** Mount point for Stripe's card box, plus the total line. */
+	private static function render_card( $form_id, array $f, $id ) {
+		if ( ! Spiral_Forms_Payments::is_ready() ) {
+			return current_user_can( 'manage_options' )
+				? '<p class="sf-notice">' . esc_html__( 'Stripe is not set up yet: add the API keys in Spiral Forms → Settings → Payments.', 'spiral-forms' ) . '</p>'
+				: '<p class="sf-notice">' . esc_html__( 'Online payments are not available right now. Please contact us to pay.', 'spiral-forms' ) . '</p>';
+		}
+		$form  = Spiral_Forms_Forms::get( $form_id );
+		$items = $form ? array_filter( $form['fields'], static function ( $x ) { return 'payment_single' === $x['type']; } ) : array();
+		$html  = '<div class="sf-stripe" id="' . esc_attr( $id ) . '" data-sf-stripe'
+			. ' data-pk="' . esc_attr( Spiral_Forms_Payments::publishable_key() ) . '"'
+			. ' data-currency="' . esc_attr( Spiral_Forms_Payments::currency() ) . '"'
+			. ' data-symbol="' . esc_attr( Spiral_Forms_Payments::symbol() ) . '"'
+			. ' aria-labelledby="' . esc_attr( $id . '-label' ) . '"></div>';
+		if ( count( $items ) > 1 || ( $items && 'user' === reset( $items )['format'] ) ) {
+			$html .= '<div class="sf-total">' . esc_html__( 'Total:', 'spiral-forms' ) . ' <strong data-sf-total></strong></div>';
+		}
+		if ( 'test' === Spiral_Forms_Payments::mode() ) {
+			$html .= '<div class="sf-test-mode">' . esc_html__( 'Test mode: no real charges. Use card 4242 4242 4242 4242, any future date and any CVC.', 'spiral-forms' ) . '</div>';
+		}
+		$html .= '<noscript><p class="sf-notice">' . esc_html__( 'Please enable JavaScript to pay by card.', 'spiral-forms' ) . '</p></noscript>';
+		return $html;
 	}
 
 	/**
@@ -150,8 +181,20 @@ class Spiral_Forms_Renderer {
 		$ph       = '' !== $ph_text ? ' placeholder="' . esc_attr( $ph_text ) . '"' : '';
 		$lbl_cls  = 'sf-label' . ( $inside ? ' sf-sr-only' : '' );
 		$is_group = in_array( $f['type'], array( 'checkbox', 'radio' ), true ) || $parts;
+		// Fixed prices and the card box have no input of ours to point a <label> at.
+		$no_input = 'stripe_card' === $f['type'] || ( 'payment_single' === $f['type'] && 'user' !== $f['format'] );
+		if ( $no_input ) {
+			$required = false;
+			$aria     = $describe ? ' aria-describedby="' . esc_attr( $describe ) . '"' : '';
+			$inside   = false;
+			$lbl_cls  = 'sf-label';
+		}
+		if ( 'stripe_card' === $f['type'] ) {
+			$required = true; // Shown with a star; always needed when a payment is due.
+		}
 
-		$classes = 'sf-field sf-field-' . $f['type'] . ( $error ? ' sf-has-error' : '' ) . ( $f['css_class'] ? ' ' . $f['css_class'] : '' );
+		$classes = 'sf-field sf-field-' . $f['type'] . ( $error ? ' sf-has-error' : '' ) . ( $f['css_class'] ? ' ' . $f['css_class'] : '' )
+			. ( 'payment_single' === $f['type'] && 'hidden' === $f['format'] ? ' sf-price-hidden' : '' );
 		$star    = $required ? ' <span class="sf-required" aria-hidden="true">*</span>' : '';
 		$label   = esc_html( $f['label'] ) . $star;
 
@@ -165,7 +208,9 @@ class Spiral_Forms_Renderer {
 		}
 		$html = '<div class="' . esc_attr( $classes ) . '"' . $attrs . '>';
 
-		if ( $is_group ) {
+		if ( $no_input ) {
+			$html .= '<div class="' . esc_attr( $lbl_cls ) . '" id="' . esc_attr( $id . '-label' ) . '">' . $label . '</div>';
+		} elseif ( $is_group ) {
 			$html .= '<fieldset' . ( $describe ? ' aria-describedby="' . esc_attr( $describe ) . '"' : '' ) . '><legend class="' . esc_attr( $lbl_cls ) . '">' . $label . '</legend>';
 		} else {
 			$html .= '<label class="' . esc_attr( $lbl_cls ) . '" for="' . esc_attr( $id ) . '">' . $label . '</label>';
@@ -200,6 +245,20 @@ class Spiral_Forms_Renderer {
 
 		switch ( $parts ? '_parts' : $f['type'] ) {
 			case '_parts':
+				break;
+
+			case 'payment_single':
+				if ( 'user' === $f['format'] ) {
+					$html .= '<div class="sf-money"><span class="sf-money-symbol" aria-hidden="true">' . esc_html( Spiral_Forms_Payments::symbol() ) . '</span>'
+						. '<input type="text" inputmode="decimal" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $str ) . '" data-sf-price-user' . $ph . $aria . '></div>';
+				} else {
+					$cents = Spiral_Forms_Payments::item_cents( $f );
+					$html .= '<div class="sf-price" data-sf-price="' . (int) $cents . '" aria-labelledby="' . esc_attr( $id . '-label' ) . '">' . esc_html( Spiral_Forms_Payments::format( $cents ) ) . '</div>';
+				}
+				break;
+
+			case 'stripe_card':
+				$html .= self::render_card( $form_id, $f, $id );
 				break;
 
 			case 'textarea':

@@ -1,8 +1,25 @@
-/* Spiral Forms — front end: show/hide rules, AJAX submit, reCAPTCHA v3, double-submit guard. */
+/* Spiral Forms — front end: show/hide rules, AJAX submit, reCAPTCHA v3, double-submit guard.
+ *
+ * Extension points (used by stripe.js):
+ *   SpiralForms.beforeSend.push( fn( form ) → Promise )   runs before the AJAX post; reject with
+ *                                                         { errors, message } to show errors.
+ *   SpiralForms.afterResponse.push( fn( form, res ) → res | Promise<res> )   may replace the response.
+ */
 ( function () {
 	'use strict';
 
 	var cfg = window.SpiralForms || { ajaxUrl: '', i18n: {} };
+	cfg.beforeSend = cfg.beforeSend || [];
+	cfg.afterResponse = cfg.afterResponse || [];
+	window.SpiralForms = cfg;
+
+	function chain( list, start, step ) {
+		return list.reduce( function ( p, fn ) {
+			return p.then( function ( v ) {
+				return step( fn, v );
+			} );
+		}, Promise.resolve( start ) );
+	}
 
 	/* ---------- Show/hide rules (mirrors Spiral_Forms_Forms::is_visible) ---------- */
 
@@ -170,6 +187,16 @@
 
 	/* ---------- Submit ---------- */
 
+	function isPayment( form ) {
+		return !! form.getAttribute( 'data-sf-payment' );
+	}
+
+	function fail( form, data ) {
+		setBusy( form, false );
+		resetCaptcha( form );
+		showErrors( form, data && ( data.errors || data.message ) ? data : { message: cfg.i18n.error } );
+	}
+
 	function send( form ) {
 		if ( ! window.fetch || ! window.FormData || ! cfg.ajaxUrl ) {
 			form.submit();
@@ -184,6 +211,12 @@
 				return r.json();
 			} )
 			.then( function ( res ) {
+				return chain( cfg.afterResponse, res, function ( fn, r ) {
+					return fn( form, r );
+				} );
+			} )
+			.then( function ( res ) {
+				res = res || {};
 				var data = res.data || {};
 				if ( res.success ) {
 					if ( data.redirect ) {
@@ -202,14 +235,47 @@
 					box.focus( { preventScroll: true } );
 					return;
 				}
-				setBusy( form, false );
-				resetCaptcha( form );
-				showErrors( form, data );
+				fail( form, data );
 			} )
 			.catch( function () {
+				if ( isPayment( form ) ) {
+					// Never re-post a payment form blind: say what happened and let them retry.
+					fail( form, { message: cfg.i18n.payFail || cfg.i18n.error } );
+					return;
+				}
 				// Network/parse problem: fall back to a normal POST so nothing is lost.
 				form.submit();
 			} );
+	}
+
+	function prepareAndSend( form ) {
+		if ( ! window.Promise || ! cfg.beforeSend.length ) {
+			captchaThenSend( form );
+			return;
+		}
+		chain( cfg.beforeSend, null, function ( fn ) {
+			return fn( form );
+		} ).then( function () {
+			captchaThenSend( form );
+		}, function ( err ) {
+			fail( form, err );
+		} );
+	}
+
+	function captchaThenSend( form ) {
+		var v3 = form.querySelector( '.sf-recaptcha-v3' );
+		if ( v3 && window.grecaptcha && window.grecaptcha.execute ) {
+			window.grecaptcha.ready( function () {
+				window.grecaptcha.execute( v3.getAttribute( 'data-sitekey' ), { action: 'submit' } ).then( function ( token ) {
+					v3.value = token;
+					send( form );
+				}, function () {
+					send( form );
+				} );
+			} );
+			return;
+		}
+		send( form );
 	}
 
 	document.addEventListener( 'submit', function ( e ) {
@@ -228,20 +294,7 @@
 			return;
 		}
 		setBusy( form, true );
-
-		var v3 = form.querySelector( '.sf-recaptcha-v3' );
-		if ( v3 && window.grecaptcha && window.grecaptcha.execute ) {
-			window.grecaptcha.ready( function () {
-				window.grecaptcha.execute( v3.getAttribute( 'data-sitekey' ), { action: 'submit' } ).then( function ( token ) {
-					v3.value = token;
-					send( form );
-				}, function () {
-					send( form );
-				} );
-			} );
-			return;
-		}
-		send( form );
+		prepareAndSend( form );
 	} );
 
 	document.addEventListener( 'input', onChange );

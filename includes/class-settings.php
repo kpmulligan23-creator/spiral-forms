@@ -19,6 +19,13 @@ class Spiral_Forms_Settings {
 			'recaptcha_threshold'  => 0.5,
 			'github_token'         => '',
 			'load_css'             => 1,
+			'stripe_mode'          => 'test', // test | live.
+			'stripe_test_pk'       => '',
+			'stripe_test_sk'       => '',
+			'stripe_live_pk'       => '',
+			'stripe_live_sk'       => '',
+			'stripe_webhook_secret' => '',
+			'stripe_currency'      => 'usd',
 		);
 	}
 

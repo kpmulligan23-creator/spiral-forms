@@ -50,6 +50,8 @@ class Spiral_Forms_Forms {
 				'date'     => array( 'label' => __( 'Date', 'spiral-forms' ), 'options' => false ),
 				'address'  => array( 'label' => __( 'Address', 'spiral-forms' ), 'options' => false ),
 				'file'     => array( 'label' => __( 'File Upload', 'spiral-forms' ), 'options' => false ),
+				'payment_single' => array( 'label' => __( 'Payment Item', 'spiral-forms' ), 'options' => false ),
+				'stripe_card'    => array( 'label' => __( 'Credit Card (Stripe)', 'spiral-forms' ), 'options' => false ),
 			)
 		);
 	}
@@ -64,6 +66,8 @@ class Spiral_Forms_Forms {
 			'store_spam'           => 1,
 			'retention_days'       => 0,
 			'css_class'            => '',
+			'payment_description'  => '',
+			'payment_receipt_field' => '',
 			'label_display'        => 'above', // above | hidden (label text shown inside the box as a placeholder).
 			'label_color'          => '',
 			'field_bg'             => '',
@@ -149,6 +153,7 @@ class Spiral_Forms_Forms {
 				'extensions'  => '',
 				'max_size'    => '',
 				'max_files'   => 1,
+				'price'       => '',
 			)
 		);
 	}
@@ -225,10 +230,17 @@ class Spiral_Forms_Forms {
 		$types  = self::field_types();
 		$fields = array();
 		$seen   = array();
+		$card   = false;
 
 		foreach ( (array) ( $data['fields'] ?? array() ) as $raw ) {
 			$f    = self::normalize_field( $raw );
 			$type = isset( $types[ $f['type'] ] ) ? $f['type'] : 'text';
+			if ( 'stripe_card' === $type ) {
+				if ( $card ) {
+					continue; // One card field per form.
+				}
+				$card = true;
+			}
 			$id   = sanitize_key( trim( preg_replace( '/[^A-Za-z0-9_\-]+/', '_', (string) ( $f['id'] ? $f['id'] : $f['label'] ) ), '_' ) );
 			$id   = substr( $id, 0, 40 );
 			$id   = $id ? $id : 'field';
@@ -261,12 +273,17 @@ class Spiral_Forms_Forms {
 				'css_class'   => sanitize_html_class_list( $f['css_class'] ),
 				'min'         => is_numeric( $f['min'] ) ? $f['min'] + 0 : '',
 				'max'         => is_numeric( $f['max'] ) ? $f['max'] + 0 : '',
-				'format'      => 'name' === $type && 'first-last' === $f['format'] ? 'first-last' : '',
+				'format'      => self::sanitize_format( $type, $f['format'] ),
 				'conditional' => self::normalize_conditional( $f['conditional'] ),
 				'extensions'  => 'file' === $type ? implode( ',', Spiral_Forms_Uploads::extensions( array( 'extensions' => $f['extensions'] ) ) ) : '',
 				'max_size'    => 'file' === $type && is_numeric( $f['max_size'] ) && $f['max_size'] > 0 ? $f['max_size'] + 0 : '',
 				'max_files'   => 'file' === $type ? max( 1, min( 20, (int) $f['max_files'] ) ) : 1,
+				'price'       => 'payment_single' === $type ? self::sanitize_price( $f['price'] ) : '',
 			);
+			if ( 'payment_single' === $type ) {
+				$fields[ count( $fields ) - 1 ]['min'] = '' === $f['min'] ? '' : self::sanitize_price( $f['min'] );
+				$fields[ count( $fields ) - 1 ]['max'] = '';
+			}
 		}
 
 		// Drop rules that point at missing fields or at the field itself.
@@ -319,6 +336,8 @@ class Spiral_Forms_Forms {
 			'button_bg'            => (string) sanitize_hex_color( $s['button_bg'] ),
 			'button_text'          => (string) sanitize_hex_color( $s['button_text'] ),
 			'css_class'            => sanitize_html_class_list( $s['css_class'] ),
+			'payment_description'  => sanitize_text_field( $s['payment_description'] ),
+			'payment_receipt_field' => in_array( sanitize_key( $s['payment_receipt_field'] ), $ids, true ) ? sanitize_key( $s['payment_receipt_field'] ) : '',
 			'notifications'        => $notifs,
 		);
 
@@ -326,6 +345,22 @@ class Spiral_Forms_Forms {
 			'fields'   => $fields,
 			'settings' => $settings,
 		);
+	}
+
+	private static function sanitize_format( $type, $format ) {
+		if ( 'name' === $type ) {
+			return 'first-last' === $format ? 'first-last' : '';
+		}
+		if ( 'payment_single' === $type ) {
+			return in_array( $format, array( 'user', 'hidden' ), true ) ? $format : 'single';
+		}
+		return '';
+	}
+
+	/** "100", "$1,250.5" → "1250.50"; empty or not a number → "". */
+	private static function sanitize_price( $price ) {
+		$clean = preg_replace( '/[^0-9.]/', '', (string) $price );
+		return '' !== $clean && is_numeric( $clean ) ? number_format( (float) $clean, 2, '.', '' ) : '';
 	}
 
 	/**
