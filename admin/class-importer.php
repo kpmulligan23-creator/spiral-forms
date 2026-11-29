@@ -369,7 +369,9 @@ class Spiral_Forms_Importer {
 			'confirmation_message' => $tags( $conf['message'] ?? '' ),
 			'redirect_url'         => $redirect,
 			'store_entries'        => empty( $ws['disable_entries'] ) ? 1 : 0,
-			'store_spam'           => isset( $ws['store_spam_entries'] ) ? ( empty( $ws['store_spam_entries'] ) ? 0 : 1 ) : 1,
+			// Always keep spam: WPForms' "store spam" only covered its own filters, and Spiral Forms'
+			// content filter can catch a real client, who must be rescuable from Entries → Spam.
+			'store_spam'           => 1,
 			'retention_days'       => (int) ( $ws['purge_entries_days'] ?? 0 ),
 			'css_class'            => (string) ( $ws['form_class'] ?? '' ),
 			'notifications'        => $notifs,
