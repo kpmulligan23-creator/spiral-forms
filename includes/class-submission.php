@@ -152,6 +152,15 @@ class Spiral_Forms_Submission {
 
 		$visible = array();
 		foreach ( $form['fields'] as $f ) {
+			if ( 'captcha' === $f['type'] ) {
+				// Always checked; never stored or emailed.
+				$answer = is_array( $values[ $f['id'] ] ) ? $values[ $f['id'] ] : array();
+				$error  = Spiral_Forms_Captcha::verify( $form['id'], $f, $answer['answer'] ?? '', $answer['token'] ?? '' );
+				if ( $error ) {
+					$errors[ $f['id'] ] = $error;
+				}
+				continue;
+			}
 			if ( ! Spiral_Forms_Forms::is_visible( $f, self::condition_values( $form, $values ) ) ) {
 				continue; // Hidden by show/hide rules: not validated, not stored, not emailed.
 			}
@@ -369,6 +378,13 @@ class Spiral_Forms_Submission {
 	}
 
 	private static function sanitize_value( array $f, $raw ) {
+		if ( 'captcha' === $f['type'] ) {
+			$raw = is_array( $raw ) ? $raw : array();
+			return array(
+				'answer' => is_scalar( $raw['answer'] ?? null ) ? trim( sanitize_text_field( mb_substr( (string) $raw['answer'], 0, 200 ) ) ) : '',
+				'token'  => is_scalar( $raw['token'] ?? null ) ? preg_replace( '/[^A-Za-z0-9_\-.]/', '', mb_substr( (string) $raw['token'], 0, 400 ) ) : '',
+			);
+		}
 		if ( 'stripe_card' === $f['type'] ) {
 			return ''; // Card details go straight to Stripe; nothing is posted here.
 		}

@@ -147,10 +147,11 @@ class Spiral_Forms_Importer {
 			'url'           => 'text',
 			'gdpr-checkbox' => 'checkbox',
 			'file-upload'   => 'file',
+			'captcha'       => 'captcha',
 			'payment-single'     => 'payment_single',
 			'stripe-credit-card' => 'stripe_card',
 		);
-		$silent_skip = array( 'divider', 'html', 'content', 'pagebreak', 'captcha', 'internal-information', 'entry-preview', 'payment-total' );
+		$silent_skip = array( 'divider', 'html', 'content', 'pagebreak', 'internal-information', 'entry-preview', 'payment-total' );
 		$has_card    = false;
 
 		foreach ( (array) ( $wpf['fields'] ?? array() ) as $wf ) {
@@ -219,6 +220,19 @@ class Spiral_Forms_Importer {
 				'extensions'  => 'file-upload' === $type ? (string) ( $wf['extensions'] ?? '' ) : '',
 				'max_size'    => 'file-upload' === $type && is_numeric( $wf['max_size'] ?? '' ) ? $wf['max_size'] : '',
 				'max_files'   => 'file-upload' === $type ? max( 1, (int) ( $wf['max_file_number'] ?? 1 ) ) : 1,
+				// WPForms Custom Captcha: format "math" or "qa" with questions [ {question, answer} ].
+				'captcha_type' => 'captcha' === $type && 'qa' === ( $wf['format'] ?? 'math' ) ? 'qa' : 'math',
+				'qa'          => 'captcha' === $type ? array_map(
+					static function ( $q ) {
+						$q = (array) $q;
+						return array(
+							'q' => (string) ( $q['question'] ?? '' ),
+							'a' => (string) ( $q['answer'] ?? '' ),
+						);
+					},
+					array_values( (array) ( $wf['questions'] ?? array() ) )
+				) : array(),
+				'hide_label'  => ! empty( $wf['label_hide'] ) ? 1 : 0,
 				'_wpf'        => $wf,
 			);
 			if ( 'name' === $type && 'first-middle-last' === ( $wf['format'] ?? '' ) ) {

@@ -106,3 +106,6 @@
 	border-left: 3px solid #dba617; background: rgba(219, 166, 23, .1); color: #1e1e1e;
 }
 .sf-notice { border-left: 3px solid var(--sf-error); padding: .5em .8em; background: rgba(179, 45, 46, .06); }
+.sf-captcha-row { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; }
+.sf-captcha-question { font-weight: 600; white-space: nowrap; color: var(--sf-label-color, inherit); }
+.sf-wrap .sf-captcha-row input[type="text"] { width: auto; flex: 1 1 8em; max-width: 16em; }

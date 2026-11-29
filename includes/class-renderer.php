@@ -28,7 +28,7 @@ class Spiral_Forms_Renderer {
 					/* translators: %s: file name */
 					'tooBig'  => __( '"%s" is too large.', 'spiral-forms' ),
 					'paying'  => __( 'Processing payment…', 'spiral-forms' ),
-					'payFail' => __( 'We could not reach the payment service. Your card has not been charged — please check your connection and try again.', 'spiral-forms' ),
+					'payFail' => __( 'The connection dropped before we heard back, so we can\'t yet tell whether your payment went through. Please check your connection, wait a minute, then press Submit again: we check with the payment service first, so you won\'t be charged twice.', 'spiral-forms' ),
 				),
 			)
 		);
@@ -192,6 +192,17 @@ class Spiral_Forms_Renderer {
 		if ( 'stripe_card' === $f['type'] ) {
 			$required = true; // Shown with a star; always needed when a payment is due.
 		}
+		if ( 'captcha' === $f['type'] ) {
+			// The question sits beside the box, so the label never moves inside it.
+			$required = true;
+			$ph_text  = (string) $f['placeholder'];
+			$ph       = '' !== $ph_text ? ' placeholder="' . esc_attr( $ph_text ) . '"' : '';
+			$lbl_cls  = 'sf-label' . ( $hide_labels ? ' sf-sr-only' : '' );
+			$aria     = ( $describe ? ' aria-describedby="' . esc_attr( $describe ) . '"' : '' ) . ( $error ? ' aria-invalid="true"' : '' ) . ' required aria-required="true"';
+		}
+		if ( ! empty( $f['hide_label'] ) && false === strpos( $lbl_cls, 'sf-sr-only' ) ) {
+			$lbl_cls .= ' sf-sr-only'; // Per-field "Hide label": still read by screen readers.
+		}
 
 		$classes = 'sf-field sf-field-' . $f['type'] . ( $error ? ' sf-has-error' : '' ) . ( $f['css_class'] ? ' ' . $f['css_class'] : '' )
 			. ( 'payment_single' === $f['type'] && 'hidden' === $f['format'] ? ' sf-price-hidden' : '' );
@@ -272,6 +283,15 @@ class Spiral_Forms_Renderer {
 					$html .= '<option value="' . esc_attr( $opt ) . '"' . selected( $str, $opt, false ) . '>' . esc_html( $opt ) . '</option>';
 				}
 				$html .= '</select>';
+				break;
+
+			case 'captcha':
+				$ch    = Spiral_Forms_Captcha::challenge( $form_id, $f );
+				$html .= '<div class="sf-captcha-row" data-sf-captcha="' . esc_attr( $f['id'] ) . '">'
+					. '<span class="sf-captcha-question" aria-live="polite">' . esc_html( $ch['question'] ) . '</span> '
+					. '<input type="text" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name . '[answer]' ) . '" value="" autocomplete="off" inputmode="' . ( 'qa' === $f['captcha_type'] ? 'text' : 'numeric' ) . '"' . $ph . $aria . '>'
+					. '<input type="hidden" class="sf-captcha-token" name="' . esc_attr( $name . '[token]' ) . '" value="' . esc_attr( $ch['token'] ) . '">'
+					. '</div>';
 				break;
 
 			case 'file':

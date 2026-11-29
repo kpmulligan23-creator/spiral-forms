@@ -63,6 +63,12 @@ class Spiral_Forms_Builder {
 					'newChoice'    => __( 'First choice', 'spiral-forms' ),
 					'insertTag'    => __( 'Insert field tag…', 'spiral-forms' ),
 					'nameFormat'   => __( 'Format', 'spiral-forms' ),
+					'hideLabel'    => __( 'Hide label (still read by screen readers)', 'spiral-forms' ),
+					'captchaType'  => __( 'Type', 'spiral-forms' ),
+					'captchaMath'  => __( 'Math (random sum, e.g. 8 + 12)', 'spiral-forms' ),
+					'captchaQa'    => __( 'Question & Answer', 'spiral-forms' ),
+					'captchaPairs' => __( 'Questions, one per line: Question | Answer (one is picked at random; answers ignore capitals)', 'spiral-forms' ),
+					'captchaNote'  => __( 'Always required, and always shown (no show/hide rules). A new question appears on every page load and after a wrong answer. Nothing from this field is saved or emailed.', 'spiral-forms' ),
 					'extensions'   => __( 'Allowed file types (comma separated)', 'spiral-forms' ),
 					/* translators: %s: server upload limit */
 					'maxSize'      => sprintf( __( 'Max size per file, MB (server limit %s)', 'spiral-forms' ), size_format( wp_max_upload_size() ) ),

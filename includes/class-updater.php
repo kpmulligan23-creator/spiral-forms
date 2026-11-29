@@ -128,7 +128,7 @@ class Spiral_Forms_Updater {
 			'name'          => 'Spiral Forms',
 			'slug'          => 'spiral-forms',
 			'version'       => $release ? $release['version'] : SPIRAL_FORMS_VERSION,
-			'author'        => 'Kevin Mulligan',
+			'author'        => 'Spiral Media',
 			'last_updated'  => $release ? $release['published'] : '',
 			'sections'      => array(
 				'description' => 'Lightweight forms builder.',

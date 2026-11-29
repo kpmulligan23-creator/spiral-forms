@@ -69,7 +69,19 @@
 		var userAmount = pay && f.format === 'user';
 		html += input( 'label', t.label, f.label );
 		html += input( 'id', t.fieldId, f.id );
-		if ( f.type === 'stripe_card' ) {
+		if ( f.type === 'captcha' ) {
+			html += '<p><label>' + esc( t.captchaType ) + '<br><select data-key="captcha_type">'
+				+ '<option value="math"' + ( f.captcha_type !== 'qa' ? ' selected' : '' ) + '>' + esc( t.captchaMath ) + '</option>'
+				+ '<option value="qa"' + ( f.captcha_type === 'qa' ? ' selected' : '' ) + '>' + esc( t.captchaQa ) + '</option>'
+				+ '</select></label></p>';
+			if ( f.captcha_type === 'qa' ) {
+				html += '<p><label>' + esc( t.captchaPairs ) + '<br><textarea class="widefat code" rows="4" data-key="qa" placeholder="What color is the sky? | blue">'
+					+ esc( ( f.qa || [] ).map( function ( p ) {
+						return p.q + ' | ' + p.a;
+					} ).join( '\n' ) ) + '</textarea></label></p>';
+			}
+			html += '<p class="description">' + esc( t.captchaNote ) + '</p>';
+		} else if ( f.type === 'stripe_card' ) {
 			html += '<p class="description">' + esc( t.cardNote ) + '</p>';
 		} else if ( ! pay || userAmount ) {
 			html += '<p><label><input type="checkbox" data-key="required"' + ( f.required ? ' checked' : '' ) + '> ' + esc( t.required ) + '</label></p>';
@@ -102,11 +114,14 @@
 				+ '<option value="first-last"' + ( f.format === 'first-last' ? ' selected' : '' ) + '>' + esc( t.nameFirstLast ) + '</option>'
 				+ '</select></label></p>';
 		}
-		if ( [ 'address', 'file', 'stripe_card', 'payment_single' ].indexOf( f.type ) === -1 && ! ( f.type === 'name' && f.format === 'first-last' ) ) {
+		if ( [ 'address', 'file', 'stripe_card', 'payment_single', 'captcha' ].indexOf( f.type ) === -1 && ! ( f.type === 'name' && f.format === 'first-last' ) ) {
 			html += input( 'default', t.default, f.default );
 		}
 		html += input( 'css_class', t.cssClass, f.css_class );
-		html += conditionalUI( f );
+		html += '<p><label><input type="checkbox" data-key="hide_label"' + ( parseInt( f.hide_label, 10 ) ? ' checked' : '' ) + '> ' + esc( t.hideLabel ) + '</label></p>';
+		if ( f.type !== 'captcha' ) {
+			html += conditionalUI( f ); // The captcha is always shown, so bots can't switch it off.
+		}
 		return html;
 	}
 
@@ -241,6 +256,9 @@
 			max_size: type === 'file' ? 10 : '',
 			max_files: 1,
 			conditional: { enabled: 0, action: 'show', match: 'all', rules: [] },
+			hide_label: 0,
+			captcha_type: 'math',
+			qa: [],
 			_auto: true,
 		};
 		state.fields.push( f );
@@ -331,6 +349,14 @@
 			var key = $( this ).data( 'key' );
 			var val = this.type === 'checkbox' ? ( this.checked ? 1 : 0 ) : $( this ).val();
 
+			if ( key === 'qa' ) {
+				val = val.split( '\n' ).map( function ( line ) {
+					var bits = line.split( '|' );
+					return { q: ( bits[ 0 ] || '' ).trim(), a: bits.slice( 1 ).join( '|' ).trim() };
+				} ).filter( function ( p ) {
+					return p.q && p.a;
+				} );
+			}
 			if ( key === 'options' ) {
 				val = val.split( '\n' ).map( function ( s ) {
 					return s.trim();
@@ -344,7 +370,7 @@
 				}
 			}
 			f[ key ] = val;
-			if ( key === 'format' ) {
+			if ( key === 'format' || key === 'captcha_type' ) {
 				rerenderBody( $card );
 				return;
 			}

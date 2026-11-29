@@ -52,6 +52,7 @@ class Spiral_Forms_Forms {
 				'file'     => array( 'label' => __( 'File Upload', 'spiral-forms' ), 'options' => false ),
 				'payment_single' => array( 'label' => __( 'Payment Item', 'spiral-forms' ), 'options' => false ),
 				'stripe_card'    => array( 'label' => __( 'Credit Card (Stripe)', 'spiral-forms' ), 'options' => false ),
+				'captcha'        => array( 'label' => __( 'Custom Captcha', 'spiral-forms' ), 'options' => false ),
 			)
 		);
 	}
@@ -154,6 +155,9 @@ class Spiral_Forms_Forms {
 				'max_size'    => '',
 				'max_files'   => 1,
 				'price'       => '',
+				'hide_label'  => 0,
+				'captcha_type' => 'math', // math | qa.
+				'qa'          => array(),  // [ { q, a } ] for Question & Answer captchas.
 			)
 		);
 	}
@@ -226,6 +230,36 @@ class Spiral_Forms_Forms {
 	/**
 	 * Sanitize a raw form definition coming from the builder.
 	 */
+	/**
+	 * Captcha question & answer pairs: [ {q,a} ] or "Question | Answer" lines.
+	 */
+	public static function sanitize_qa( $qa ) {
+		if ( is_string( $qa ) ) {
+			$lines = array();
+			foreach ( preg_split( '/\R/', $qa ) as $line ) {
+				$bits    = explode( '|', $line, 2 );
+				$lines[] = array(
+					'q' => $bits[0],
+					'a' => $bits[1] ?? '',
+				);
+			}
+			$qa = $lines;
+		}
+		$out = array();
+		foreach ( (array) $qa as $p ) {
+			$p = (array) $p;
+			$q = trim( sanitize_text_field( (string) ( $p['q'] ?? '' ) ) );
+			$a = trim( sanitize_text_field( (string) ( $p['a'] ?? '' ) ) );
+			if ( '' !== $q && '' !== $a ) {
+				$out[] = array(
+					'q' => $q,
+					'a' => $a,
+				);
+			}
+		}
+		return array_slice( $out, 0, 50 );
+	}
+
 	public static function sanitize( array $data ) {
 		$types  = self::field_types();
 		$fields = array();
@@ -279,7 +313,17 @@ class Spiral_Forms_Forms {
 				'max_size'    => 'file' === $type && is_numeric( $f['max_size'] ) && $f['max_size'] > 0 ? $f['max_size'] + 0 : '',
 				'max_files'   => 'file' === $type ? max( 1, min( 20, (int) $f['max_files'] ) ) : 1,
 				'price'       => 'payment_single' === $type ? self::sanitize_price( $f['price'] ) : '',
+				'hide_label'  => empty( $f['hide_label'] ) ? 0 : 1,
+				'captcha_type' => 'captcha' === $type && 'qa' === $f['captcha_type'] ? 'qa' : 'math',
+				'qa'          => 'captcha' === $type ? self::sanitize_qa( $f['qa'] ) : array(),
 			);
+			if ( 'captcha' === $type ) {
+				// Always required, and never hidden by show/hide rules (a bot could use the
+				// rules to switch it off by sending the right values).
+				$fields[ count( $fields ) - 1 ]['required']    = 1;
+				$fields[ count( $fields ) - 1 ]['default']     = '';
+				$fields[ count( $fields ) - 1 ]['conditional'] = self::normalize_conditional( array() );
+			}
 			if ( 'payment_single' === $type ) {
 				$fields[ count( $fields ) - 1 ]['min'] = '' === $f['min'] ? '' : self::sanitize_price( $f['min'] );
 				$fields[ count( $fields ) - 1 ]['max'] = '';
