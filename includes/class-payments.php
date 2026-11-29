@@ -27,6 +27,7 @@ class Spiral_Forms_Payments {
 	const MIN_CENTS         = 50;
 	const MAX_CENTS         = 99999999;
 	const ATTEMPTS_PER_HOUR = 10;
+	const DECLINES_PER_HOUR = 25; // Per form. Card-testing bots cause bursts of declines.
 	const PENDING_TTL       = HOUR_IN_SECONDS;
 
 	/** Supported currencies (all two-decimal) => symbol. */
@@ -154,8 +155,24 @@ class Spiral_Forms_Payments {
 		if ( ! preg_match( '/^pm_[A-Za-z0-9_]{6,}$/', $pm ) ) {
 			return self::error( __( 'Please enter your card details.', 'spiral-forms' ), $fid );
 		}
+		// One ID per form visit (made in the browser), so a retry after a lost connection is
+		// recognised: we ask Stripe what happened to the earlier attempt instead of charging again.
+		// (The idempotency key alone can't do this: every retry brings a new PaymentMethod.)
+		$attempt = isset( $post['sf_attempt'] ) ? strtolower( preg_replace( '/[^A-Za-z0-9]/', '', (string) $post['sf_attempt'] ) ) : '';
+		if ( strlen( $attempt ) < 16 || strlen( $attempt ) > 64 ) {
+			return self::error( __( 'Please reload the page and try again. You have not been charged.', 'spiral-forms' ), $fid );
+		}
+		$akey = 'sf_pay_att_' . md5( $form['id'] . '|' . $attempt );
+		$prev = self::previous_attempt( $akey, $attempt, $fid );
+		if ( null !== $prev ) {
+			return $prev;
+		}
+
 		if ( ! self::allow_attempt( $meta['ip'] ?? '' ) ) {
 			return self::error( __( 'Too many payment attempts. Please wait a while and try again.', 'spiral-forms' ), $fid );
+		}
+		if ( ! self::declines_ok( $form['id'] ) ) {
+			return self::error( __( 'Online payments on this form are paused for a little while because of unusual activity. Please try again later or contact us.', 'spiral-forms' ), $fid );
 		}
 
 		$token = strtolower( wp_generate_password( 24, false ) );
@@ -169,6 +186,7 @@ class Spiral_Forms_Payments {
 			'expand'                 => array( 'payment_method' ),
 			'metadata'               => array(
 				'sf_token'   => $token,
+				'sf_attempt' => $attempt,
 				'sf_form_id' => (string) $form['id'],
 				'sf_form'    => mb_substr( (string) $form['title'], 0, 400 ),
 				'sf_site'    => home_url( '/' ),
@@ -190,12 +208,80 @@ class Spiral_Forms_Payments {
 		// Same card details + same amount on the same form = same request, so a retried or
 		// double-sent submission returns the original PaymentIntent instead of charging again.
 		$idem = 'sf_' . md5( $pm . '|' . $total . '|' . $form['id'] );
-		$res  = self::api( 'POST', 'payment_intents', $body, $idem );
+
+		// Mark the attempt as in flight *before* calling Stripe: if this request dies mid-way,
+		// a retry knows to check first.
+		set_transient( $akey, array( 't' => time(), 'intent' => '' ), DAY_IN_SECONDS );
+		$res = self::api( 'POST', 'payment_intents', $body, $idem );
 
 		if ( is_wp_error( $res ) ) {
+			$data = (array) $res->get_error_data();
+			if ( 'card_error' === ( $data['type'] ?? '' ) ) {
+				delete_transient( $akey ); // Definitely declined: nothing was charged.
+				self::count_decline( $form['id'] );
+			}
+			// Any other error: outcome unknown, so the in-flight marker stays and a retry checks Stripe.
 			return self::api_error( $res, $fid );
 		}
-		return self::result( $res, $fid );
+		set_transient( $akey, array( 't' => time(), 'intent' => (string) ( $res['id'] ?? '' ) ), DAY_IN_SECONDS );
+		$out = self::result( $res, $fid );
+		if ( 'error' === $out['status'] ) {
+			delete_transient( $akey );
+			self::count_decline( $form['id'] );
+		}
+		return $out;
+	}
+
+	/**
+	 * If this form visit already sent a payment, return its outcome instead of charging again.
+	 *
+	 * @return array|null A charge() result, or null when it's safe to charge.
+	 */
+	private static function previous_attempt( $akey, $attempt, $fid ) {
+		$prev = get_transient( $akey );
+		if ( ! is_array( $prev ) ) {
+			return null;
+		}
+		$intent = (string) ( $prev['intent'] ?? '' );
+		if ( '' === $intent ) {
+			// The earlier request never told us its result. Stripe's search can lag ~1 minute.
+			if ( time() - (int) ( $prev['t'] ?? 0 ) < 60 ) {
+				return self::error( __( 'Your previous payment attempt is still being checked. Please wait a minute and press Submit again. You will not be charged twice.', 'spiral-forms' ), $fid );
+			}
+			$found = self::api( 'GET', 'payment_intents/search', array( 'query' => "metadata['sf_attempt']:'" . $attempt . "'", 'limit' => 5 ) );
+			if ( is_wp_error( $found ) ) {
+				self::log( 'Stripe search failed: ' . $found->get_error_message() );
+				return self::error( __( 'We could not confirm your earlier payment attempt. Please contact us before trying again.', 'spiral-forms' ), $fid );
+			}
+			foreach ( (array) ( $found['data'] ?? array() ) as $pi ) {
+				if ( in_array( $pi['status'] ?? '', array( 'succeeded', 'processing', 'requires_action' ), true ) ) {
+					$intent = (string) $pi['id'];
+					break;
+				}
+			}
+			if ( '' === $intent ) {
+				return null; // Nothing went through: charge normally.
+			}
+		}
+		$pi = self::api( 'GET', 'payment_intents/' . rawurlencode( $intent ), array( 'expand' => array( 'payment_method' ) ) );
+		if ( is_wp_error( $pi ) ) {
+			self::log( 'Stripe error checking earlier attempt: ' . $pi->get_error_message() );
+			return self::error( __( 'We could not confirm your earlier payment attempt yet. Please wait a moment and try again. You will not be charged twice.', 'spiral-forms' ), $fid );
+		}
+		if ( in_array( $pi['status'] ?? '', array( 'succeeded', 'processing', 'requires_action' ), true ) ) {
+			return self::result( $pi, $fid ); // Same token as before, so the caller won't save it twice.
+		}
+		return null; // Earlier attempt failed (declined/cancelled): a new charge is fine.
+	}
+
+	private static function count_decline( $form_id ) {
+		$key = 'sf_pay_dec_' . (int) $form_id;
+		set_transient( $key, (int) get_transient( $key ) + 1, HOUR_IN_SECONDS );
+	}
+
+	private static function declines_ok( $form_id ) {
+		$limit = (int) apply_filters( 'spiral_forms_payment_declines_per_hour', self::DECLINES_PER_HOUR, $form_id );
+		return (int) get_transient( 'sf_pay_dec_' . (int) $form_id ) < $limit;
 	}
 
 	/** Turn a PaymentIntent into a charge() result. */

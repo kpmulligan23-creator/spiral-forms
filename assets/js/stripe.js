@@ -124,10 +124,24 @@
 		return out;
 	}
 
+	function attemptId() {
+		var a = new Uint8Array( 16 );
+		( window.crypto || window.msCrypto ).getRandomValues( a );
+		return Array.prototype.map.call( a, function ( b ) {
+			return ( '0' + b.toString( 16 ) ).slice( -2 );
+		} ).join( '' );
+	}
+
 	// 1) Before posting: turn the card into a PaymentMethod (a fresh one for every attempt).
 	cfg.beforeSend.push( function ( form ) {
 		var s = form._sfStripe;
 		hidden( form, 'sf_payment_method', '' );
+		// One attempt ID per form visit (never in the cached HTML), reused on retries so the
+		// server can recognise a payment that already went through.
+		if ( ! form._sfAttempt ) {
+			form._sfAttempt = attemptId();
+		}
+		hidden( form, 'sf_attempt', form._sfAttempt );
 		if ( ! s || ! isShown( mount( form ) ) || cents( form ) <= 0 ) {
 			return Promise.resolve();
 		}

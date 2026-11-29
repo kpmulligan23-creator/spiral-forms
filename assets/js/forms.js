@@ -191,9 +191,37 @@
 		return !! form.getAttribute( 'data-sf-payment' );
 	}
 
+	/* ---------- Custom Captcha: fresh question on load (cached pages) and after a failed try ---------- */
+
+	function refreshQuestions( form ) {
+		var idInput = form.querySelector( 'input[name="spiral_form_id"]' );
+		if ( ! idInput || ! window.fetch || ! cfg.ajaxUrl ) {
+			return;
+		}
+		form.querySelectorAll( '[data-sf-captcha]' ).forEach( function ( row ) {
+			var url = cfg.ajaxUrl + ( cfg.ajaxUrl.indexOf( '?' ) === -1 ? '?' : '&' )
+				+ 'action=spiral_forms_captcha&form=' + encodeURIComponent( idInput.value )
+				+ '&field=' + encodeURIComponent( row.getAttribute( 'data-sf-captcha' ) ) + '&_=' + Date.now();
+			fetch( url, { credentials: 'same-origin' } )
+				.then( function ( r ) {
+					return r.json();
+				} )
+				.then( function ( res ) {
+					if ( ! res || ! res.success || ! res.data ) {
+						return;
+					}
+					row.querySelector( '.sf-captcha-question' ).textContent = res.data.question;
+					row.querySelector( '.sf-captcha-token' ).value = res.data.token;
+					row.querySelector( 'input[type="text"]' ).value = '';
+				} )
+				.catch( function () {} );
+		} );
+	}
+
 	function fail( form, data ) {
 		setBusy( form, false );
 		resetCaptcha( form );
+		refreshQuestions( form );
 		showErrors( form, data && ( data.errors || data.message ) ? data : { message: cfg.i18n.error } );
 	}
 
@@ -314,7 +342,10 @@
 	} );
 
 	function init() {
-		document.querySelectorAll( '.sf-form' ).forEach( applyConditions );
+		document.querySelectorAll( '.sf-form' ).forEach( function ( form ) {
+			applyConditions( form );
+			refreshQuestions( form );
+		} );
 		var target = document.querySelector( '.sf-confirmation, .sf-error-summary' );
 		if ( ! target ) {
 			return;

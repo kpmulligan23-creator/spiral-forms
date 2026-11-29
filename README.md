@@ -1,8 +1,8 @@
 # Spiral Forms
 
-A lightweight WordPress forms plugin built to replace WPForms on Kevin's sites.
+A lightweight WordPress forms plugin built to replace WPForms across Spiral Media's client sites.
 
-## Features (v0.5)
+## Features (v0.6)
 
 - **Form builder** (Spiral Forms → Add New): add, edit, reorder (drag or arrows), duplicate, and remove fields
 - **Fields:** Name (one box, or first + last), Email, Phone, Single-line text, Paragraph, Dropdown, Checkboxes, Multiple choice, Number (min/max), Date, US Address, File Upload
@@ -17,7 +17,8 @@ A lightweight WordPress forms plugin built to replace WPForms on Kevin's sites.
 - **Entries:** saved to the `wp_spiral_forms_entries` table. The admin list has filter, search, unread badges, bulk actions and a single-entry view. An optional per-form setting deletes entries after N days
 - **Spam folder:** blocked submissions (honeypot, too-fast, low reCAPTCHA v3 score) are kept for 30 days under Entries → Spam, so a real lead flagged by mistake can be recovered with "Not spam". Nothing is emailed for spam
 - **CSV export** for each form (Excel-friendly UTF-8, protected against formula injection)
-- **Spam:** honeypot plus signed minimum-fill-time check, always on. Optional **Cloudflare Turnstile**, **reCAPTCHA v2** (checkbox) or **reCAPTCHA v3** (invisible, with a score threshold), set in Settings
+- **Custom Captcha field:** a math question ("8 + 12 = ?", using +, − or ×) or your own Question & Answer pairs. The answer is never in the page: the form carries a signed, expiring, single-use token that the server checks. A fresh question loads on every page view, so cached pages are fine, and after a wrong answer. It's always required, can't be hidden by show/hide rules, and is never saved or emailed. The WPForms importer converts WPForms' Custom Captcha fields.
+- **Spam:** honeypot plus signed minimum-fill-time check (under 3 seconds = bot), always on. Optional **Cloudflare Turnstile**, **reCAPTCHA v2** (checkbox) or **reCAPTCHA v3** (invisible, with a score threshold), set in Settings
 - **Stripe payments** (one-time card payments), covered below
 - **WPForms importer** (Spiral Forms → Import), covered below
 - **Self-hosted updates** from this private repo's GitHub Releases
@@ -73,8 +74,8 @@ How it works and what it protects against:
 - The **amount is worked out on the server** from the form definition, never taken from the browser.
 - All field validation and spam checks run **before** anything is charged. On a payment form, a submission flagged as spam gets an error ("your card was not charged") rather than the fake "thanks" bots normally get, so a real customer is never told they paid when they didn't.
 - 3-D Secure / bank verification is handled: the submission waits (1 hour) while Stripe shows the verification, then the server re-reads the PaymentIntent from Stripe (status, amount, currency and its own token) before saving the entry and sending emails.
-- **No double charges or duplicate entries:** an idempotency key on every charge, and each payment can only be finalized once (browser, retry and webhook can race safely).
-- Card-testing guard: 10 charge attempts per IP per hour (filter `spiral_forms_payment_attempts_per_hour`).
+- **No double charges or duplicate entries:** each form visit gets an attempt ID. If the connection drops after a charge and the customer presses Submit again, the server asks Stripe what happened to that attempt (looking it up, or searching Stripe if the first request died mid-way) and returns the existing payment instead of charging again. Each payment can only be finalized once, so browser, retry and webhook can race safely, and an idempotency key covers repeated identical requests.
+- Card-testing guard: 10 charge attempts per IP per hour (filter `spiral_forms_payment_attempts_per_hour`), and a form pauses payments for an hour after 25 declines (filter `spiral_forms_payment_declines_per_hour`), since the IP alone can be faked.
 - The entry's Credit Card row reads like `Paid $100.00 · Visa •••• 4242 · pi_…`, and the entry screen links to the payment in the Stripe Dashboard.
 
 Not included: subscriptions, refunds (do those in the Stripe Dashboard), coupons, quantity/multi-choice price fields, PayPal/Square.
@@ -102,6 +103,8 @@ Not converted yet (shown as notes on the Import screen): CSV email attachments, 
 | `spiral_forms_email_args` | filter `( $args, $notification, $form, $context )` | Change outgoing emails |
 | `spiral_forms_field_types` | filter | Register field types |
 | `spiral_forms_client_ip` | filter | Change how the IP is detected |
+
+**Hide label (per field):** hides one field's label while keeping it readable by screen readers.
 
 **Appearance (per form, Settings tab):** show labels above each field, or hide them and show the label text inside the box instead (the field's own placeholder wins if it has one; name fields show "First Name" / "Last Name"; screen readers still get the labels). Colors can be set for labels, field background, field text and placeholder, field border, button and button text. Leave a color empty to keep the default.
 

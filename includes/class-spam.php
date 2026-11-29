@@ -7,7 +7,7 @@ defined( 'ABSPATH' ) || exit;
 class Spiral_Forms_Spam {
 
 	const HONEYPOT = 'sf_website_url';
-	const MIN_SECONDS = 2;
+	const MIN_SECONDS = 3; // Faster than this is a bot.
 
 	public static function provider() {
 		$s = Spiral_Forms_Settings::all();
