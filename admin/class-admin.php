@@ -18,6 +18,7 @@ class Spiral_Forms_Admin {
 		Spiral_Forms_Settings_Page::init();
 		Spiral_Forms_Importer::init();
 		Spiral_Forms_Importer_Avada::init();
+		Spiral_Forms_Dashboard_Widget::init();
 	}
 
 	public static function menu() {
