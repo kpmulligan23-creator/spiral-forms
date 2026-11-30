@@ -54,3 +54,28 @@
 .sf-section-title { margin-top: 2em; padding-top: 1em; border-top: 1px solid #dcdcde; }
 .sf-mc-row { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; flex-wrap: wrap; }
 .sf-mc-row select { max-width: 260px; }
+
+/* Dashboard widget */
+.sf-dash.is-loading { opacity: .5; pointer-events: none; }
+.sf-dash .sf-badge { background: #d63638; color: #fff; border-radius: 9px; padding: 1px 7px; font-size: 11px; margin-left: 4px; }
+.sf-dash .sf-muted { color: #8c8f94; }
+.sf-dash-top { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+.sf-dash-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.sf-dash-stats div { background: #f6f7f7; border-radius: 4px; padding: 8px 10px; }
+.sf-dash-stats strong { display: block; font-size: 22px; line-height: 1.2; color: #1d2327; }
+.sf-dash-stats a { text-decoration: none; }
+.sf-dash-stats span { color: #646970; font-size: 12px; }
+.sf-dash-chart { margin: 0 0 12px; }
+.sf-dash-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sf-dash-chart .sf-bar { fill: #2271b1; }
+.sf-dash-chart g:hover .sf-bar { fill: #135e96; }
+.sf-dash-chart .sf-hit { fill: transparent; }
+.sf-dash-chart .sf-axis { stroke: #dcdcde; stroke-width: 1; }
+.sf-dash-chart text { font-size: 8px; fill: #646970; }
+.sf-dash-chart figcaption { font-size: 12px; text-align: right; }
+.sf-dash-forms { width: 100%; border-collapse: collapse; }
+.sf-dash-forms th { text-align: left; font-weight: 600; color: #646970; font-size: 12px; padding: 4px 0; border-bottom: 1px solid #dcdcde; }
+.sf-dash-forms td { padding: 6px 0; border-bottom: 1px solid #f0f0f1; vertical-align: top; }
+.sf-dash-forms .num { text-align: right; width: 70px; }
+.sf-dash-links { margin: 10px 0 0; }
+.sf-dash-forms .sf-muted { font-size: 12px; }
