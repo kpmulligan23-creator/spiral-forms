@@ -36,6 +36,7 @@ class Spiral_Forms_Settings {
 			'filter_email_domains' => Spiral_Forms_Spam::DEFAULT_EMAIL_DOMAINS,
 			'filter_country_mode'  => 'off',  // off | block (listed countries) | allow (only listed countries).
 			'filter_countries'     => '',
+			'mailchimp_api_key'    => '',
 		);
 	}
 

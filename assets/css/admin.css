@@ -52,3 +52,5 @@
 .subsubsub .sf-count { color: #50575e; }
 .sf-file-link { text-decoration: none; } .sf-file-link .dashicons { vertical-align: text-bottom; }
 .sf-section-title { margin-top: 2em; padding-top: 1em; border-top: 1px solid #dcdcde; }
+.sf-mc-row { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; flex-wrap: wrap; }
+.sf-mc-row select { max-width: 260px; }

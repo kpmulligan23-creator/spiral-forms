@@ -2,7 +2,7 @@
 
 A lightweight WordPress forms plugin built to replace WPForms across Spiral Media's client sites.
 
-## Features (v0.7)
+## Features (v0.8)
 
 - **Form builder** (Spiral Forms → Add New): add, edit, reorder (drag or arrows), duplicate, and remove fields
 - **Fields:** Name (one box, or first + last), Email, Phone, Single-line text, Paragraph, Dropdown, Checkboxes, Multiple choice, Number (min/max), Date, US Address, File Upload
@@ -20,6 +20,7 @@ A lightweight WordPress forms plugin built to replace WPForms across Spiral Medi
 - **CSV export** for each form (Excel-friendly UTF-8, protected against formula injection)
 - **Custom Captcha field:** a math question ("8 + 12 = ?", using +, − or ×) or your own Question & Answer pairs. The answer is never in the page: the form carries a signed, expiring, single-use token that the server checks. A fresh question loads on every page view, so cached pages are fine, and after a wrong answer. It's always required, can't be hidden by show/hide rules, and is never saved or emailed. The WPForms importer converts WPForms' Custom Captcha fields.
 - **Spam:** honeypot plus signed minimum-fill-time check (under 3 seconds = bot), always on. The time stamp is refreshed on page load, so cached pages are covered too. **Cloudflare Turnstile** keys can go in `wp-config.php` (`SPIRAL_FORMS_TURNSTILE_SITE_KEY`, `SPIRAL_FORMS_TURNSTILE_SECRET_KEY`) for copy-paste rollout across sites. A setting decides what happens if Cloudflare or Google is unreachable (ask to retry, or let the message through). Each form can switch the CAPTCHA and the content filter off. Optional **Cloudflare Turnstile**, **reCAPTCHA v2** (checkbox) or **reCAPTCHA v3** (invisible, with a score threshold), set in Settings
+- **Mailchimp:** add submitters to an audience, with field mapping, tags, double opt-in and a consent box (covered below)
 - **Stripe payments** (one-time card payments), covered below
 - **WPForms importer** (Spiral Forms → Import), covered below
 - **Self-hosted updates** from this private repo's GitHub Releases
@@ -57,6 +58,27 @@ You can use one token on every site, or a separate token per site so you can rev
    ```
 3. The **Build release** GitHub Action checks that the versions match, lints the PHP, builds `spiral-forms.zip`, and publishes a Release.
 4. Sites show the update in Dashboard → Updates within about 6 hours. Spiral Forms → Settings → "Check now" checks right away.
+
+## Mailchimp
+
+Add people who submit a form to a Mailchimp audience.
+
+1. **Connect the account:** Spiral Forms → Settings → Mailchimp. Paste an API key (Mailchimp → Profile → Extras → API keys), or add `define( 'SPIRAL_FORMS_MAILCHIMP_API_KEY', '…' );` to `wp-config.php`. The settings page shows "Connected" and lists your audiences.
+2. **Turn it on per form:** the form's **Mailchimp** tab. Set:
+   - the **audience**, picked from your account;
+   - the **email field**;
+   - **other fields**: form answers into Mailchimp fields (first/last name, phone, birthday, address, custom MMERGE fields). **Auto-match** fills in the usual ones;
+   - **tags**;
+   - **double opt-in**;
+   - optionally **only if ticked**, a consent checkbox the visitor must tick.
+
+How it behaves:
+- **Spam never reaches Mailchimp.** Only real submissions are sent, after the entry is saved and emails go out, so a Mailchimp problem never affects the visitor.
+- **People who unsubscribed stay unsubscribed.** Existing members get their details updated, but their status is never changed.
+- **Dates fit Mailchimp's formats.** They go into birthday fields as MM/DD, and US addresses into address fields as Mailchimp's address format.
+- **Outages are retried.** If Mailchimp can't be reached, the plugin tries once more 10 minutes later.
+- **Each entry shows the outcome**, for example "Subscribed · VIP list", "Pending: confirmation email sent", or Mailchimp's error.
+- **The WPForms importer** converts WPForms Mailchimp add-on connections (audience, field mapping, tags, double opt-in).
 
 ## Payments (Stripe)
 
