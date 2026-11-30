@@ -2,7 +2,7 @@
 
 A lightweight WordPress forms plugin built to replace WPForms across Spiral Media's client sites.
 
-## Features (v0.8)
+## Features (v0.9)
 
 - **Form builder** (Spiral Forms → Add New): add, edit, reorder (drag or arrows), duplicate, and remove fields
 - **Fields:** Name (one box, or first + last), Email, Phone, Single-line text, Paragraph, Dropdown, Checkboxes, Multiple choice, Number (min/max), Date, US Address, File Upload
@@ -116,6 +116,25 @@ On the site, with both plugins active:
 **Payment forms:** Stripe card fields and single-item prices are converted, along with the payment description and receipt email. Imported entries keep their WPForms payment record (amount, Visa •••• 1234, the `pi_…` id with a Stripe Dashboard link). WPForms' Stripe connection can't be reused: add the client's Stripe keys in Settings → Payments **before** swapping the form in, and do a test-mode payment first.
 
 Not converted yet (shown as notes on the Import screen): CSV email attachments, conditional notifications, multi-page forms, integrations (Constant Contact, Brevo…), invisible reCAPTCHA v2, recurring payments, payment fields other than a single item.
+
+## Moving a site off Avada forms
+
+**Spiral Forms → Import** also lists the site's **Avada (Fusion) forms**, with their entry counts and the pages they're used on. The process is the same as for WPForms: **Import form + entries** → test → **Swap embeds** → **Import new entries** right before retiring the Avada form.
+
+- **Fields:** Avada's text, email, phone, textarea, number, date, select, radio, checkbox, consent and upload fields convert. A single "name" box becomes a Name field.
+  - Separate **street / city / state / ZIP** boxes become **one Address field**. Old entries are recombined the same way.
+- **Settings:**
+  - the notification emails (including CC/BCC, with Avada `[field]` tags converted);
+  - the thank-you message and submit button text;
+  - placeholder-only layouts (labels hidden).
+- **Mailchimp:** the audience and field map carry over, with fixes:
+  - FNAME and LNAME get the first and last name, instead of the whole name in FNAME;
+  - the full address goes to ADDRESS;
+  - phone numbers are formatted.
+- **Entries:** every submission is copied with its date, page, IP and read state. Entries whose Avada Mailchimp send was **rejected** are marked.
+- **Failed Mailchimp signups:** a **"Send them to Mailchimp"** button sends the marked entries in the background (25 a minute) with the fixes above. Existing contacts keep their subscription status. It only runs when you click it.
+- **Deleted Avada forms** that still have entries are imported as an archive (plain text fields).
+- **Swap embeds** replaces `[fusion_form form_post_id="…"]` with the Spiral form inside an Avada Text Block, so the Avada layout stays editable. Revisions are saved.
 
 ## Developer hooks
 
