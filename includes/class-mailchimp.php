@@ -205,7 +205,8 @@ class Spiral_Forms_Mailchimp {
 				return $a[ $part ] ?? '';
 			}
 			if ( 'address' === $type ) {
-				return $a['addr1'] && $a['city'] && $a['state'] && $a['zip'] ? $a + array( 'country' => 'US' ) : implode( ', ', array_filter( $a ) );
+				// Mailchimp rejects the whole signup over an incomplete address, so leave it out instead.
+				return $a['addr1'] && $a['city'] && $a['state'] && $a['zip'] ? $a + array( 'country' => 'US' ) : null;
 			}
 			return str_replace( "\n", ', ', $value );
 		}
@@ -217,11 +218,24 @@ class Spiral_Forms_Mailchimp {
 		}
 		$value = trim( (string) $value );
 
-		// Dates: Mailchimp wants MM/DD for birthday fields, YYYY-MM-DD for date fields.
-		if ( preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m ) ) {
-			if ( 'birthday' === $type || ( '' === $type && false !== strpos( $tag, 'BIRTH' ) ) ) {
+		// Birthday fields take MM/DD only. Accept a date field (YYYY-MM-DD) or typed text like
+		// "7/4", "07-04", "7.4.1990"; anything unreadable is left out rather than failing the signup.
+		if ( 'birthday' === $type || ( '' === $type && false !== strpos( $tag, 'BIRTH' ) ) ) {
+			if ( preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m ) ) {
 				return $m[2] . '/' . $m[3];
 			}
+			if ( preg_match( '/^(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\s*[\/\-.]\s*\d{2,4})?$/', $value, $m ) && (int) $m[1] >= 1 && (int) $m[1] <= 12 && (int) $m[2] >= 1 && (int) $m[2] <= 31 ) {
+				return sprintf( '%02d/%02d', $m[1], $m[2] );
+			}
+			return null;
+		}
+		// US phone fields: Mailchimp's US format is (###) ###-####.
+		if ( 'phone' === $type ) {
+			$digits = preg_replace( '/\D/', '', $value );
+			if ( 11 === strlen( $digits ) && '1' === $digits[0] ) {
+				$digits = substr( $digits, 1 );
+			}
+			return 10 === strlen( $digits ) ? sprintf( '(%s) %s-%s', substr( $digits, 0, 3 ), substr( $digits, 3, 3 ), substr( $digits, 6 ) ) : $value;
 		}
 		return mb_substr( $value, 0, 255 );
 	}
