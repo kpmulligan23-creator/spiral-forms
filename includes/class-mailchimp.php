@@ -15,13 +15,84 @@ defined( 'ABSPATH' ) || exit;
  */
 class Spiral_Forms_Mailchimp {
 
-	const RETRY_HOOK = 'spiral_forms_mailchimp_retry';
+	const RETRY_HOOK    = 'spiral_forms_mailchimp_retry';
+	const BACKFILL_HOOK = 'spiral_forms_mailchimp_backfill';
+	const BACKFILL_SIZE = 25; // Entries per minute.
 
 	public static function init() {
 		add_action( 'spiral_forms_submission_complete', array( __CLASS__, 'on_submission' ), 10, 4 );
 		add_action( self::RETRY_HOOK, array( __CLASS__, 'retry' ), 10, 2 );
 		add_action( 'wp_ajax_spiral_forms_mc_lists', array( __CLASS__, 'ajax_lists' ) );
 		add_action( 'wp_ajax_spiral_forms_mc_fields', array( __CLASS__, 'ajax_fields' ) );
+		add_action( self::BACKFILL_HOOK, array( __CLASS__, 'backfill_run' ) );
+		add_action( 'admin_post_spiral_forms_mc_backfill', array( __CLASS__, 'backfill_start' ) );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Backfill: imported entries whose old form never reached Mailchimp   */
+	/* ------------------------------------------------------------------ */
+
+	/** SQL condition (with %s placeholders) + its values: imported entries Avada failed to send, not yet sent by us. */
+	private static function backfill_where() {
+		return array(
+			"status = '' AND meta LIKE %s AND meta NOT LIKE %s",
+			array( '%"avada_mailchimp":{"status":"rejected"%', '%"mailchimp":%' ),
+		);
+	}
+
+	public static function backfill_count( $form_id ) {
+		global $wpdb;
+		$table           = Spiral_Forms_Install::table();
+		list( $w, $args ) = self::backfill_where();
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE form_id = %d AND {$w}", array_merge( array( (int) $form_id ), $args ) ) ); // phpcs:ignore
+	}
+
+	public static function backfill_running( $form_id ) {
+		return (bool) wp_next_scheduled( self::BACKFILL_HOOK, array( (int) $form_id ) );
+	}
+
+	public static function backfill_start() {
+		$form_id = isset( $_POST['form_id'] ) ? absint( $_POST['form_id'] ) : 0;
+		check_admin_referer( 'spiral_forms_mc_backfill_' . $form_id );
+		if ( ! current_user_can( Spiral_Forms_Admin::CAP ) ) {
+			wp_die( esc_html__( 'Not allowed.', 'spiral-forms' ) );
+		}
+		if ( ! self::backfill_running( $form_id ) ) {
+			wp_schedule_single_event( time(), self::BACKFILL_HOOK, array( $form_id ) );
+		}
+		wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url( 'admin.php?page=spiral-forms-import#avada' ) );
+		exit;
+	}
+
+	/** WP-Cron: send the next batch, then come back in a minute until none are left. */
+	public static function backfill_run( $form_id ) {
+		global $wpdb;
+		$form = Spiral_Forms_Forms::get( $form_id );
+		$mc   = self::sanitize( $form['settings']['mailchimp'] ?? array() );
+		if ( ! $form || ! $mc['enabled'] || ! $mc['list_id'] || ! self::is_ready() ) {
+			return;
+		}
+		$table = Spiral_Forms_Install::table();
+		list( $w, $args ) = self::backfill_where();
+		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE form_id = %d AND {$w} ORDER BY id LIMIT %d", array_merge( array( (int) $form_id ), $args, array( self::BACKFILL_SIZE ) ) ) ); // phpcs:ignore
+		foreach ( (array) $ids as $id ) {
+			$entry = Spiral_Forms_Entries::get( $id );
+			$data  = array();
+			foreach ( (array) ( $entry['fields'] ?? array() ) as $f ) {
+				if ( isset( $f['id'] ) ) {
+					$data[ $f['id'] ] = $f;
+				}
+			}
+			$payload = self::build( $mc, $data );
+			$result  = is_string( $payload ) ? array( 'status' => 'skipped', 'message' => $payload ) : self::send( $mc, $payload );
+			if ( 'retry' === $result['status'] ) {
+				break; // Mailchimp is having trouble: try this batch again next minute.
+			}
+			self::record( $id, $result );
+		}
+		if ( self::backfill_count( $form_id ) > 0 ) {
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, self::BACKFILL_HOOK, array( (int) $form_id ) );
+		}
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -190,7 +261,9 @@ class Spiral_Forms_Mailchimp {
 		$value = $d['value'];
 		$ftype = (string) ( $d['type'] ?? '' );
 
-		if ( 'name' === $ftype && is_string( $value ) ) {
+		// Split a full name when the mapping asks for a part ("name.first"), whatever the field
+		// type: imported entries may have stored the name as plain text.
+		if ( is_string( $value ) && ( 'name' === $ftype || in_array( $part, array( 'first', 'last' ), true ) ) ) {
 			$bits = preg_split( '/\s+/', trim( $value ), 2 );
 			if ( 'first' === $part || ( '' === $part && 'FNAME' === $tag ) ) {
 				return $bits[0] ?? '';

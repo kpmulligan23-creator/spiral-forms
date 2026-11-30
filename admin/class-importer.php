@@ -862,6 +862,7 @@ class Spiral_Forms_Importer {
 					</tbody>
 				</table>
 			<?php endif; ?>
+			<?php Spiral_Forms_Importer_Avada::section(); ?>
 		</div>
 		<?php
 	}
