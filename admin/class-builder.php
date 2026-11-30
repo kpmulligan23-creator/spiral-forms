@@ -34,6 +34,12 @@ class Spiral_Forms_Builder {
 				'types'     => $types,
 				'smartTags' => Spiral_Forms_Smart_Tags::available(),
 				'defaultExtensions' => Spiral_Forms_Uploads::DEFAULT_EXTENSIONS,
+				'mc'        => array(
+					'ready'    => Spiral_Forms_Mailchimp::is_ready(),
+					'nonce'    => wp_create_nonce( 'spiral_forms_mc' ),
+					'ajax'     => admin_url( 'admin-ajax.php' ),
+					'settings' => admin_url( 'admin.php?page=spiral-forms-settings#mailchimp' ),
+				),
 				'i18n'      => array(
 					'label'        => __( 'Label', 'spiral-forms' ),
 					'fieldId'      => __( 'Field ID (used in smart tags)', 'spiral-forms' ),
@@ -63,6 +69,30 @@ class Spiral_Forms_Builder {
 					'newChoice'    => __( 'First choice', 'spiral-forms' ),
 					'insertTag'    => __( 'Insert field tag…', 'spiral-forms' ),
 					'nameFormat'   => __( 'Format', 'spiral-forms' ),
+					'mcNoKey'      => __( 'Mailchimp isn\'t connected yet. Add the API key under', 'spiral-forms' ),
+					'mcSettings'   => __( 'Spiral Forms → Settings → Mailchimp', 'spiral-forms' ),
+					'mcEnable'     => __( 'Mailchimp', 'spiral-forms' ),
+					'mcEnableLabel' => __( 'Add people who submit this form to a Mailchimp audience', 'spiral-forms' ),
+					'mcAudience'   => __( 'Audience', 'spiral-forms' ),
+					'mcChoose'     => __( '— Choose an audience —', 'spiral-forms' ),
+					'mcEmail'      => __( 'Email field', 'spiral-forms' ),
+					'mcFirstEmail' => __( 'First Email field (default)', 'spiral-forms' ),
+					'mcMap'        => __( 'Other fields', 'spiral-forms' ),
+					'mcMcField'    => __( 'Mailchimp field', 'spiral-forms' ),
+					'mcFormField'  => __( 'Form field', 'spiral-forms' ),
+					'mcAddRow'     => __( '+ Add field', 'spiral-forms' ),
+					'mcAuto'       => __( 'Auto-match', 'spiral-forms' ),
+					'mcMapNote'    => __( 'Send form answers into Mailchimp fields (first/last name, phone, birthday, custom fields). Dates go into Mailchimp birthday fields as MM/DD automatically.', 'spiral-forms' ),
+					'mcFirst'      => __( 'first', 'spiral-forms' ),
+					'mcLast'       => __( 'last', 'spiral-forms' ),
+					'mcTags'       => __( 'Tags', 'spiral-forms' ),
+					'mcTagsNote'   => __( 'Comma separated. Added to everyone who submits this form.', 'spiral-forms' ),
+					'mcOptin'      => __( 'Double opt-in', 'spiral-forms' ),
+					'mcOptinLabel' => __( 'Mailchimp emails new people to confirm before they\'re subscribed', 'spiral-forms' ),
+					'mcConsent'    => __( 'Only if ticked', 'spiral-forms' ),
+					'mcAlways'     => __( 'Always subscribe', 'spiral-forms' ),
+					'mcConsentNote' => __( 'Pick a checkbox field (e.g. "Yes, send me news & offers") to subscribe only people who tick it.', 'spiral-forms' ),
+					'mcError'      => __( 'Could not load audiences from Mailchimp.', 'spiral-forms' ),
 					'hideLabel'    => __( 'Hide label (still read by screen readers)', 'spiral-forms' ),
 					'captchaType'  => __( 'Type', 'spiral-forms' ),
 					'captchaMath'  => __( 'Math (random sum, e.g. 8 + 12)', 'spiral-forms' ),
@@ -156,6 +186,7 @@ class Spiral_Forms_Builder {
 					<a href="#fields" class="nav-tab nav-tab-active" data-tab="fields"><?php esc_html_e( 'Fields', 'spiral-forms' ); ?></a>
 					<a href="#settings" class="nav-tab" data-tab="settings"><?php esc_html_e( 'Settings', 'spiral-forms' ); ?></a>
 					<a href="#notifications" class="nav-tab" data-tab="notifications"><?php esc_html_e( 'Notifications', 'spiral-forms' ); ?></a>
+					<a href="#mailchimp" class="nav-tab" data-tab="mailchimp"><?php esc_html_e( 'Mailchimp', 'spiral-forms' ); ?></a>
 				</nav>
 
 				<div class="sf-tab-panel" data-panel="fields">
@@ -258,6 +289,10 @@ class Spiral_Forms_Builder {
 							<td><p class="description"><?php esc_html_e( 'Leave a color empty (Clear) to keep the default look.', 'spiral-forms' ); ?></p></td>
 						</tr>
 					</table>
+				</div>
+
+				<div class="sf-tab-panel" data-panel="mailchimp" hidden>
+					<div id="sf-mailchimp"></div>
 				</div>
 
 				<div class="sf-tab-panel" data-panel="notifications" hidden>

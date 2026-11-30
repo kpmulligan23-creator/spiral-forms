@@ -415,6 +415,67 @@ class Spiral_Forms_Importer {
 		}
 
 		$providers = array_filter( (array) ( $wpf['providers'] ?? array() ) );
+
+		// Mailchimp add-on: first connection → the form's Mailchimp settings.
+		foreach ( array( 'mailchimpv3', 'mailchimp' ) as $pkey ) {
+			if ( empty( $providers[ $pkey ] ) ) {
+				continue;
+			}
+			$conns = array_values( (array) $providers[ $pkey ] );
+			$conn  = (array) $conns[0];
+			if ( count( $conns ) > 1 ) {
+				$warnings[] = __( 'This form had several Mailchimp connections; only the first was imported.', 'spiral-forms' );
+			}
+			$ref   = static function ( $wpf_ref ) use ( $map ) {
+				// "3" or "1.first" → "email" / "name.first".
+				$bits = explode( '.', (string) $wpf_ref, 2 );
+				return isset( $map[ $bits[0] ] ) ? $map[ $bits[0] ] . ( isset( $bits[1] ) && '' !== $bits[1] && 'value' !== $bits[1] ? '.' . $bits[1] : '' ) : '';
+			};
+			$pairs = array();
+			foreach ( (array) ( $conn['fields'] ?? array() ) as $tag => $fid ) { // { EMAIL: "2", FNAME: "1.first" }.
+				if ( is_scalar( $fid ) ) {
+					$pairs[ strtoupper( (string) $tag ) ] = (string) $fid;
+				}
+			}
+			foreach ( (array) ( $conn['fields_meta'] ?? array() ) as $fm ) { // [ { name: FNAME, field_id: "1.first" } ].
+				$fm = (array) $fm;
+				if ( ! empty( $fm['name'] ) && isset( $fm['field_id'] ) ) {
+					$pairs[ strtoupper( (string) $fm['name'] ) ] = (string) $fm['field_id'];
+				}
+			}
+			$merge = array();
+			$email = '';
+			foreach ( $pairs as $tag => $fid ) {
+				$target = $ref( $fid );
+				if ( '' === $target ) {
+					continue;
+				}
+				if ( 'EMAIL' === $tag ) {
+					$email = $target;
+				} else {
+					$merge[] = array( 'tag' => $tag, 'field' => $target, 'type' => '' );
+				}
+			}
+			$opts = (array) ( $conn['options'] ?? array() );
+			$tags = $opts['tags']['add'] ?? ( $opts['tags'] ?? ( $conn['tag_names'] ?? '' ) );
+			$tags = is_array( $tags ) ? implode( ', ', array_filter( array_map( 'strval', $tags ), 'strlen' ) ) : (string) $tags;
+			$settings['mailchimp'] = array(
+				'enabled'      => 1,
+				'list_id'      => (string) ( $conn['list_id'] ?? '' ),
+				'list_name'    => (string) ( $conn['connection_name'] ?? '' ),
+				'email_field'  => $email,
+				'merge'        => $merge,
+				'tags'         => $tags,
+				'double_optin' => ! empty( $opts['doubleoptin'] ) || ! empty( $conn['doubleoptin'] ) ? 1 : 0,
+			);
+			if ( ! empty( $conn['conditional_logic'] ) || ! empty( $conn['conditionals'] ) ) {
+				$warnings[] = __( 'The Mailchimp connection had conditions (e.g. "only if a box is ticked"): check the "Only if ticked" setting on the Mailchimp tab.', 'spiral-forms' );
+			}
+			$warnings[] = __( 'Mailchimp connection imported: add the Mailchimp API key in Settings, then check the form\'s Mailchimp tab.', 'spiral-forms' );
+			unset( $providers[ $pkey ] );
+			break;
+		}
+
 		if ( $providers ) {
 			/* translators: %s: integration names */
 			$warnings[] = sprintf( __( 'Integrations not imported: %s.', 'spiral-forms' ), implode( ', ', array_keys( $providers ) ) );

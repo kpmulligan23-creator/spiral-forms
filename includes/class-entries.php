@@ -120,6 +120,17 @@ class Spiral_Forms_Entries {
 		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE status = 'spam'" ); // phpcs:ignore
 	}
 
+	/** Store one key of an entry's extra data (e.g. the Mailchimp result). */
+	public static function set_meta( $id, $key, $value ) {
+		global $wpdb;
+		$table = Spiral_Forms_Install::table();
+		$raw   = $wpdb->get_var( $wpdb->prepare( "SELECT meta FROM {$table} WHERE id = %d", $id ) ); // phpcs:ignore
+		$meta  = json_decode( (string) $raw, true );
+		$meta  = is_array( $meta ) ? $meta : array();
+		$meta[ (string) $key ] = $value;
+		return $wpdb->update( $table, array( 'meta' => wp_json_encode( $meta ) ), array( 'id' => (int) $id ), array( '%s' ), array( '%d' ) );
+	}
+
 	/**
 	 * @param string|null $reason Spam reason to record ('' clears it, null leaves it).
 	 */
@@ -194,6 +205,8 @@ class Spiral_Forms_Entries {
 		$row['fields'] = is_array( $fields ) ? $fields : array();
 		$row['id']     = (int) $row['id'];
 		$row['form_id'] = (int) $row['form_id'];
+		$meta           = json_decode( (string) ( $row['meta'] ?? '' ), true );
+		$row['meta']    = is_array( $meta ) ? $meta : array();
 		return $row;
 	}
 

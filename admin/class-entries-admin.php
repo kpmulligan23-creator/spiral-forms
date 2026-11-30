@@ -290,6 +290,11 @@ class Spiral_Forms_Entries_Admin {
 								<br><a href="<?php echo esc_url( $link ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'View in Stripe', 'spiral-forms' ); ?></a>
 							<?php endif; ?></p>
 						<?php endforeach; ?>
+						<?php if ( ! empty( $entry['meta']['mailchimp'] ) ) : ?>
+							<?php $mcr = (array) $entry['meta']['mailchimp']; ?>
+							<p><strong><?php esc_html_e( 'Mailchimp', 'spiral-forms' ); ?>:</strong>
+								<span style="color:<?php echo in_array( $mcr['status'] ?? '', array( 'error', 'retry' ), true ) ? '#b32d2e' : ( 'skipped' === ( $mcr['status'] ?? '' ) ? '#646970' : '#008a20' ); ?>"><?php echo esc_html( $mcr['message'] ?? '' ); ?></span></p>
+						<?php endif; ?>
 						<p><strong><?php esc_html_e( 'IP', 'spiral-forms' ); ?>:</strong> <?php echo esc_html( $entry['ip'] ); ?></p>
 						<?php if ( $entry['user_id'] ) : ?>
 							<?php $u = get_userdata( $entry['user_id'] ); ?>

@@ -6,7 +6,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class Spiral_Forms_Install {
 
-	const DB_VERSION = '3';
+	const DB_VERSION = '4';
 
 	public static function table() {
 		global $wpdb;
@@ -46,6 +46,7 @@ class Spiral_Forms_Install {
 				is_read tinyint(1) NOT NULL DEFAULT 0,
 				status varchar(20) NOT NULL DEFAULT '',
 				spam_reason varchar(191) NOT NULL DEFAULT '',
+				meta longtext NULL,
 				ip varchar(100) NOT NULL DEFAULT '',
 				user_agent varchar(255) NOT NULL DEFAULT '',
 				page_url varchar(2048) NOT NULL DEFAULT '',

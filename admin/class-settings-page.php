@@ -48,6 +48,7 @@ class Spiral_Forms_Settings_Page {
 			'filter_max_links'     => min( 50, max( -1, (int) ( $input['filter_max_links'] ?? 2 ) ) ),
 			'filter_email_domains' => sanitize_textarea_field( $input['filter_email_domains'] ?? '' ),
 			'filter_country_mode'  => in_array( $input['filter_country_mode'] ?? '', array( 'off', 'block', 'allow' ), true ) ? $input['filter_country_mode'] : 'off',
+			'mailchimp_api_key'    => sanitize_text_field( $input['mailchimp_api_key'] ?? '' ),
 			'filter_countries'     => implode( ', ', array_filter( array_map( static function ( $c ) { return preg_match( '/^[A-Z]{2}$/', $c ) ? $c : ''; }, preg_split( '/[\s,]+/', strtoupper( (string) ( $input['filter_countries'] ?? '' ) ), -1, PREG_SPLIT_NO_EMPTY ) ) ) ),
 		);
 		if ( Spiral_Forms_Settings::turnstile_from_config() ) {
@@ -56,7 +57,7 @@ class Spiral_Forms_Settings_Page {
 			$input['turnstile_secret_key'] = '';
 		}
 		// Masked secrets: keep the stored value unless a new one was typed.
-		foreach ( array( 'turnstile_secret_key', 'recaptcha_secret_key', 'github_token', 'stripe_test_sk', 'stripe_live_sk', 'stripe_webhook_secret' ) as $k ) {
+		foreach ( array( 'turnstile_secret_key', 'recaptcha_secret_key', 'github_token', 'stripe_test_sk', 'stripe_live_sk', 'stripe_webhook_secret', 'mailchimp_api_key' ) as $k ) {
 			if ( '' === $out[ $k ] || self::mask( $old[ $k ] ) === $out[ $k ] ) {
 				$out[ $k ] = ! empty( $input[ $k . '_clear' ] ) ? '' : $old[ $k ];
 			}
@@ -243,6 +244,39 @@ class Spiral_Forms_Settings_Page {
 							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[captcha_fail_open]" value="1" <?php checked( (int) $s['captcha_fail_open'], 1 ); ?>> <?php esc_html_e( 'Let the message through (the other spam checks still run)', 'spiral-forms' ); ?></label>
 						</td>
 					</tr>
+				</table>
+
+				<h2 id="mailchimp"><?php esc_html_e( 'Mailchimp', 'spiral-forms' ); ?></h2>
+				<p class="description"><?php esc_html_e( 'Add form submitters to a Mailchimp audience. Connect the account here, then turn it on per form (form → Settings → Mailchimp). Get a key in Mailchimp → Profile → Extras → API keys.', 'spiral-forms' ); ?></p>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th><?php esc_html_e( 'API key', 'spiral-forms' ); ?></th>
+						<td>
+							<?php if ( defined( 'SPIRAL_FORMS_MAILCHIMP_API_KEY' ) && SPIRAL_FORMS_MAILCHIMP_API_KEY ) : ?>
+								<em><?php esc_html_e( 'Set in wp-config.php.', 'spiral-forms' ); ?></em>
+							<?php else : ?>
+								<?php self::secret_field( 'mailchimp_api_key', $s['mailchimp_api_key'] ); ?>
+								<p class="description"><?php esc_html_e( 'The key ends in your data center code, e.g. …-us21. Or add to wp-config.php:', 'spiral-forms' ); ?> <code>define( 'SPIRAL_FORMS_MAILCHIMP_API_KEY', '…' );</code></p>
+							<?php endif; ?>
+						</td>
+					</tr>
+					<?php if ( Spiral_Forms_Mailchimp::is_ready() ) : ?>
+						<tr>
+							<th><?php esc_html_e( 'Status', 'spiral-forms' ); ?></th>
+							<td>
+								<?php
+								$ping = Spiral_Forms_Mailchimp::api( 'GET', 'lists', array( 'count' => 100, 'fields' => 'lists.name,total_items' ) );
+								if ( is_wp_error( $ping ) ) {
+									echo '<strong style="color:#b32d2e">' . esc_html__( 'Could not connect:', 'spiral-forms' ) . '</strong> ' . esc_html( $ping->get_error_message() );
+								} else {
+									$names = wp_list_pluck( (array) ( $ping['lists'] ?? array() ), 'name' );
+									/* translators: %s: audience names */
+									echo '<strong style="color:#008a20">' . esc_html__( 'Connected.', 'spiral-forms' ) . '</strong> ' . esc_html( sprintf( __( 'Audiences: %s', 'spiral-forms' ), $names ? implode( ', ', $names ) : '—' ) );
+								}
+								?>
+							</td>
+						</tr>
+					<?php endif; ?>
 				</table>
 
 				<h2 id="payments"><?php esc_html_e( 'Payments (Stripe)', 'spiral-forms' ); ?></h2>

@@ -584,6 +584,216 @@
 		renderNotifications();
 	} );
 
+
+	/* ---------- Mailchimp ---------- */
+
+	var mcLists = null;   // [ { id, name, count } ] once loaded.
+	var mcFields = {};    // list id => [ { tag, name, type, required } ].
+
+	function mcState() {
+		var d = { enabled: 0, list_id: '', list_name: '', email_field: '', merge: [], tags: '', double_optin: 0, consent_field: '' };
+		var mc = state.settings.mailchimp && ! Array.isArray( state.settings.mailchimp ) ? state.settings.mailchimp : {};
+		Object.keys( d ).forEach( function ( k ) {
+			if ( mc[ k ] === undefined ) {
+				mc[ k ] = d[ k ];
+			}
+		} );
+		state.settings.mailchimp = mc;
+		return mc;
+	}
+
+	// Form fields a merge field can take its value from (name/address parts included).
+	function mcSources() {
+		var out = [];
+		state.fields.forEach( function ( f ) {
+			if ( [ 'file', 'captcha', 'stripe_card', 'payment_single' ].indexOf( f.type ) !== -1 ) {
+				return;
+			}
+			var label = f.label || f.id;
+			out.push( { v: f.id, l: label } );
+			if ( f.type === 'name' ) {
+				out.push( { v: f.id + '.first', l: label + ' (' + t.mcFirst + ')' } );
+				out.push( { v: f.id + '.last', l: label + ' (' + t.mcLast + ')' } );
+			}
+			if ( f.type === 'address' ) {
+				[ [ 'addr1', 'Address line 1' ], [ 'city', 'City' ], [ 'state', 'State' ], [ 'zip', 'ZIP' ] ].forEach( function ( p ) {
+					out.push( { v: f.id + '.' + p[ 0 ], l: label + ' (' + p[ 1 ] + ')' } );
+				} );
+			}
+		} );
+		return out;
+	}
+
+	function options( list, selected, blank ) {
+		var html = blank !== undefined ? '<option value="">' + esc( blank ) + '</option>' : '';
+		list.forEach( function ( o ) {
+			html += '<option value="' + esc( o.v ) + '"' + ( o.v === selected ? ' selected' : '' ) + '>' + esc( o.l ) + '</option>';
+		} );
+		return html;
+	}
+
+	function renderMailchimp() {
+		var mc = mcState();
+		var $box = $( '#sf-mailchimp' );
+		if ( ! cfg.mc.ready ) {
+			$box.html( '<div class="notice notice-warning inline"><p>' + esc( t.mcNoKey ) + ' <a href="' + esc( cfg.mc.settings ) + '">' + esc( t.mcSettings ) + '</a></p></div>' );
+			return;
+		}
+		var html = '<table class="form-table" role="presentation">';
+		html += '<tr><th>' + esc( t.mcEnable ) + '</th><td><label><input type="checkbox" data-mc="enabled"' + ( parseInt( mc.enabled, 10 ) ? ' checked' : '' ) + '> ' + esc( t.mcEnableLabel ) + '</label></td></tr>';
+
+		var lists = mcLists ? mcLists.map( function ( l ) {
+			return { v: l.id, l: l.name + ' (' + l.count + ')' };
+		} ) : ( mc.list_id ? [ { v: mc.list_id, l: mc.list_name || mc.list_id } ] : [] );
+		html += '<tr><th>' + esc( t.mcAudience ) + '</th><td><select data-mc="list_id">' + options( lists, mc.list_id, t.mcChoose ) + '</select>'
+			+ ( mcLists ? '' : ' <span class="spinner is-active" style="float:none"></span>' ) + '</td></tr>';
+
+		var emails = state.fields.filter( function ( f ) {
+			return f.type === 'email';
+		} ).map( function ( f ) {
+			return { v: f.id, l: f.label || f.id };
+		} );
+		html += '<tr><th>' + esc( t.mcEmail ) + '</th><td><select data-mc="email_field">' + options( emails, mc.email_field, t.mcFirstEmail ) + '</select></td></tr>';
+
+		var merge = mcFields[ mc.list_id ] || [];
+		html += '<tr><th>' + esc( t.mcMap ) + '</th><td><div id="sf-mc-rows">';
+		mc.merge.forEach( function ( row, i ) {
+			var tags = merge.length ? merge.filter( function ( m ) {
+				return m.tag !== 'EMAIL';
+			} ).map( function ( m ) {
+				return { v: m.tag, l: m.name + ' (' + m.tag + ')' + ( m.required ? ' *' : '' ) };
+			} ) : [ { v: row.tag, l: row.tag } ];
+			html += '<div class="sf-mc-row" data-row="' + i + '">'
+				+ '<select data-mcrow="tag">' + options( tags, row.tag, t.mcMcField ) + '</select> ← '
+				+ '<select data-mcrow="field">' + options( mcSources(), row.field, t.mcFormField ) + '</select> '
+				+ '<button type="button" class="button-link sf-mc-del" title="' + esc( t.remove ) + '"><span class="dashicons dashicons-no-alt"></span></button></div>';
+		} );
+		html += '</div><p><button type="button" class="button button-small" id="sf-mc-add">' + esc( t.mcAddRow ) + '</button> '
+			+ '<button type="button" class="button button-small" id="sf-mc-auto">' + esc( t.mcAuto ) + '</button></p>'
+			+ '<p class="description">' + esc( t.mcMapNote ) + '</p></td></tr>';
+
+		html += '<tr><th>' + esc( t.mcTags ) + '</th><td><input type="text" class="regular-text" data-mc="tags" value="' + esc( mc.tags ) + '" placeholder="website, vip"><p class="description">' + esc( t.mcTagsNote ) + '</p></td></tr>';
+		html += '<tr><th>' + esc( t.mcOptin ) + '</th><td><label><input type="checkbox" data-mc="double_optin"' + ( parseInt( mc.double_optin, 10 ) ? ' checked' : '' ) + '> ' + esc( t.mcOptinLabel ) + '</label></td></tr>';
+
+		var boxes = state.fields.filter( function ( f ) {
+			return f.type === 'checkbox';
+		} ).map( function ( f ) {
+			return { v: f.id, l: f.label || f.id };
+		} );
+		html += '<tr><th>' + esc( t.mcConsent ) + '</th><td><select data-mc="consent_field">' + options( boxes, mc.consent_field, t.mcAlways ) + '</select><p class="description">' + esc( t.mcConsentNote ) + '</p></td></tr>';
+		html += '</table>';
+		$box.html( html );
+	}
+
+	function mcGet( action, extra ) {
+		return $.getJSON( cfg.mc.ajax, $.extend( { action: action, nonce: cfg.mc.nonce }, extra || {} ) );
+	}
+
+	function mcLoadFields( list ) {
+		if ( ! list || mcFields[ list ] ) {
+			renderMailchimp();
+			return;
+		}
+		mcGet( 'spiral_forms_mc_fields', { list: list } ).done( function ( res ) {
+			mcFields[ list ] = res && res.success ? res.data : [];
+			renderMailchimp();
+		} );
+	}
+
+	function mcOpen() {
+		mcState();
+		renderMailchimp();
+		if ( ! cfg.mc.ready || mcLists ) {
+			return;
+		}
+		mcGet( 'spiral_forms_mc_lists' ).done( function ( res ) {
+			if ( ! res || ! res.success ) {
+				$( '#sf-mailchimp' ).prepend( '<div class="notice notice-error inline"><p>' + esc( ( res && res.data && res.data.message ) || t.mcError ) + '</p></div>' );
+				mcLists = [];
+				return;
+			}
+			mcLists = res.data;
+			mcLoadFields( state.settings.mailchimp.list_id );
+		} );
+	}
+
+	// Typical matches: FNAME/LNAME from the name, PHONE, BIRTHDAY from a date, ADDRESS.
+	function mcAutoMatch() {
+		var mc = mcState();
+		var merge = mcFields[ mc.list_id ] || [ { tag: 'FNAME', type: 'text' }, { tag: 'LNAME', type: 'text' }, { tag: 'PHONE', type: 'phone' } ];
+		var have = mc.merge.map( function ( r ) {
+			return r.tag;
+		} );
+		var find = function ( type ) {
+			return state.fields.filter( function ( f ) {
+				return f.type === type;
+			} )[ 0 ];
+		};
+		merge.forEach( function ( m ) {
+			if ( have.indexOf( m.tag ) !== -1 ) {
+				return;
+			}
+			var src = '';
+			var name = find( 'name' );
+			if ( m.tag === 'FNAME' && name ) {
+				src = name.id + '.first';
+			} else if ( m.tag === 'LNAME' && name ) {
+				src = name.id + '.last';
+			} else if ( m.type === 'phone' && find( 'phone' ) ) {
+				src = find( 'phone' ).id;
+			} else if ( ( m.type === 'birthday' || m.type === 'date' ) && find( 'date' ) ) {
+				src = find( 'date' ).id;
+			} else if ( m.type === 'address' && find( 'address' ) ) {
+				src = find( 'address' ).id;
+			}
+			if ( src ) {
+				mc.merge.push( { tag: m.tag, field: src, type: m.type || '' } );
+			}
+		} );
+		sync();
+		renderMailchimp();
+	}
+
+	$( '#sf-mailchimp' )
+		.on( 'change input', '[data-mc]', function () {
+			var mc = mcState();
+			var key = $( this ).data( 'mc' );
+			mc[ key ] = this.type === 'checkbox' ? ( this.checked ? 1 : 0 ) : $( this ).val();
+			if ( key === 'list_id' ) {
+				var l = ( mcLists || [] ).filter( function ( x ) {
+					return x.id === mc.list_id;
+				} )[ 0 ];
+				mc.list_name = l ? l.name : '';
+				sync();
+				mcLoadFields( mc.list_id );
+				return;
+			}
+			sync();
+		} )
+		.on( 'change', '[data-mcrow]', function () {
+			var mc = mcState();
+			var row = mc.merge[ $( this ).closest( '.sf-mc-row' ).data( 'row' ) ];
+			var key = $( this ).data( 'mcrow' );
+			row[ key ] = $( this ).val();
+			if ( key === 'tag' ) {
+				var m = ( mcFields[ mc.list_id ] || [] ).filter( function ( x ) {
+					return x.tag === row.tag;
+				} )[ 0 ];
+				row.type = m ? m.type : '';
+			}
+			sync();
+		} )
+		.on( 'click', '.sf-mc-del', function () {
+			mcState().merge.splice( $( this ).closest( '.sf-mc-row' ).data( 'row' ), 1 );
+			sync();
+			renderMailchimp();
+		} )
+		.on( 'click', '#sf-mc-add', function () {
+			mcState().merge.push( { tag: '', field: '', type: '' } );
+			renderMailchimp();
+		} )
+		.on( 'click', '#sf-mc-auto', mcAutoMatch );
+
 	/* ---------- Tabs ---------- */
 
 	$( '.sf-tabs' ).on( 'click', '.nav-tab', function ( e ) {
@@ -592,6 +802,9 @@
 		$( '.sf-tabs .nav-tab' ).removeClass( 'nav-tab-active' );
 		$( this ).addClass( 'nav-tab-active' );
 		$( '.sf-tab-panel' ).attr( 'hidden', true ).filter( '[data-panel="' + tab + '"]' ).removeAttr( 'hidden' );
+		if ( tab === 'mailchimp' ) {
+			mcOpen();
+		}
 		if ( tab === 'notifications' ) {
 			renderNotifications(); // refresh field list in tag dropdowns
 		}
